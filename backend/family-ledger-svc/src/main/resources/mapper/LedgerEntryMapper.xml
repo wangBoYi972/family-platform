@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.familyhome.ledger.mapper.LedgerEntryMapper">
+    <resultMap id="aggregateRow" type="com.familyhome.ledger.model.LedgerAggregateRow">
+        <result column="type" property="type"/>
+        <result column="payer_id" property="payerId"/>
+        <result column="member_id" property="memberId"/>
+        <result column="amount_cents" property="amountCents"/>
+    </resultMap>
+
+    <!-- 月度收支总额及按垫付/收款人分组；命中 idx_ledger_entry_household_date。 -->
+    <select id="sumByTypeAndPayer" resultMap="aggregateRow">
+        SELECT type, payer_id, SUM(CAST(amount_cents AS DECIMAL(38,0))) AS amount_cents
+        FROM ledger_entry
+        WHERE household_id = #{householdId}
+          AND occurred_on &gt;= #{start}
+          AND occurred_on &lt; #{end}
+        GROUP BY type, payer_id
+    </select>
+
+    <!-- 无分摊行的历史脏数据兜底：这部分金额在旧实现里记到垫付人的 share 上。 -->
+    <select id="sumUnallocatedByPayer" resultMap="aggregateRow">
+        SELECT e.payer_id, SUM(CAST(e.amount_cents AS DECIMAL(38,0))) AS amount_cents
+        FROM ledger_entry e
+        LEFT JOIN ledger_split s
+               ON s.entry_id = e.id AND s.household_id = e.household_id
+        WHERE e.household_id = #{householdId}
+          AND e.type = 'EXPENSE'
+          AND e.occurred_on &gt;= #{start}
+          AND e.occurred_on &lt; #{end}
+          AND s.id IS NULL
+        GROUP BY e.payer_id
+    </select>
+</mapper>

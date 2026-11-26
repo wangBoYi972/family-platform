@@ -9,6 +9,7 @@ import com.familyhome.ledger.dto.LedgerEntrySaveDTO;
 import com.familyhome.ledger.dto.LedgerSplitDTO;
 import com.familyhome.ledger.mapper.LedgerEntryMapper;
 import com.familyhome.ledger.mapper.LedgerSplitMapper;
+import com.familyhome.ledger.model.LedgerAggregateRow;
 import com.familyhome.ledger.model.LedgerEntry;
 import com.familyhome.ledger.model.LedgerSplit;
 import com.familyhome.ledger.service.LedgerService;
@@ -17,6 +18,7 @@ import com.familyhome.ledger.vo.LedgerMemberNetVO;
 import com.familyhome.ledger.vo.LedgerSplitVO;
 import com.familyhome.ledger.vo.LedgerSummaryVO;
 import com.familyhome.security.SessionPrincipal;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
@@ -115,67 +117,70 @@ public class LedgerServiceImpl implements LedgerService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public LedgerSummaryVO summary(SessionPrincipal p, String bearer, String month) {
         YearMonth ym = parseMonth(month == null || month.isBlank() ? null : month);
         LocalDate start = ym.atDay(1);
         LocalDate next = ym.plusMonths(1).atDay(1);
-        List<LedgerEntry> monthEntries =
-                entries.selectList(
-                        entryScope(p)
-                                .ge(LedgerEntry::getOccurredOn, start)
-                                .lt(LedgerEntry::getOccurredOn, next));
-        // 汇总读整月账目（不受分页影响），分摊一次 IN 查询取回，避免逐条往返。
-        Map<Long, List<LedgerSplit>> byEntry = new LinkedHashMap<>();
-        if (!monthEntries.isEmpty()) {
-            List<Long> ids = monthEntries.stream().map(LedgerEntry::getId).toList();
-            splits
-                    .selectList(
-                            new LambdaQueryWrapper<LedgerSplit>()
-                                    .eq(LedgerSplit::getHouseholdId, p.householdId())
-                                    .in(LedgerSplit::getEntryId, ids))
-                    .forEach(s -> byEntry.computeIfAbsent(s.getEntryId(), k -> new ArrayList<>()).add(s));
-        }
+        long household = p.householdId();
 
         Map<Long, LedgerMemberNet> nets = new LinkedHashMap<>();
         // 当前启用成员即使本月没有账也要出现，净额为 0。
-        for (MemberApiVO member : memberCache.getMembers(bearer, p.householdId())) {
+        for (MemberApiVO member : memberCache.getMembers(bearer, household)) {
             nets.put(member.id(), new LedgerMemberNet(member.displayName()));
         }
+
         long incomeTotal = 0;
         long expenseTotal = 0;
-        for (LedgerEntry e : monthEntries) {
-            long amount = e.getAmountCents();
-            LedgerMemberNet payer = nets.computeIfAbsent(e.getPayerId(), id -> new LedgerMemberNet("已停用成员"));
-            if ("INCOME".equals(e.getType())) {
+        // 聚合下推：三条查询各返回 O(成员数) 行，而不是把整月账目读进内存。
+        for (LedgerAggregateRow row : entries.sumByTypeAndPayer(household, start, next)) {
+            long amount = exactCents(row.getAmountCents());
+            LedgerMemberNet payer = net(nets, row.getPayerId());
+            if ("INCOME".equals(row.getType())) {
                 incomeTotal = add(incomeTotal, amount);
                 payer.incomeCents = add(payer.incomeCents, amount);
-                continue;
-            }
-            expenseTotal = add(expenseTotal, amount);
-            payer.paidCents = add(payer.paidCents, amount);
-            List<LedgerSplit> parts = byEntry.getOrDefault(e.getId(), List.of());
-            if (parts.isEmpty()) {
-                // 历史脏数据兜底：没有分摊行时不能让净额总和对不上支出总额。
-                payer.shareCents = add(payer.shareCents, amount);
-            }
-            for (LedgerSplit s : parts) {
-                LedgerMemberNet member =
-                        nets.computeIfAbsent(s.getMemberId(), id -> new LedgerMemberNet("已停用成员"));
-                member.shareCents = add(member.shareCents, s.getAmountCents());
+            } else {
+                expenseTotal = add(expenseTotal, amount);
+                payer.paidCents = add(payer.paidCents, amount);
             }
         }
+        for (LedgerAggregateRow row : splits.sumShareByMember(household, start, next)) {
+            LedgerMemberNet member = net(nets, row.getMemberId());
+            member.shareCents = add(member.shareCents, exactCents(row.getAmountCents()));
+        }
+        for (LedgerAggregateRow row : entries.sumUnallocatedByPayer(household, start, next)) {
+            // 历史脏数据兜底：没有分摊行的支出记到垫付人，保证净额总和对得上支出总额。
+            LedgerMemberNet payer = net(nets, row.getPayerId());
+            payer.shareCents = add(payer.shareCents, exactCents(row.getAmountCents()));
+        }
+
         List<LedgerMemberNetVO> members = new ArrayList<>();
         nets.forEach(
-                (id, net) ->
+                (id, n) ->
                         members.add(
                                 new LedgerMemberNetVO(
                                         id,
-                                        net.displayName,
-                                        net.incomeCents,
-                                        net.paidCents,
-                                        net.shareCents,
-                                        net.incomeCents + net.paidCents - net.shareCents)));
+                                        n.displayName,
+                                        n.incomeCents,
+                                        n.paidCents,
+                                        n.shareCents,
+                                        n.incomeCents + n.paidCents - n.shareCents)));
         return new LedgerSummaryVO(ym.toString(), incomeTotal, expenseTotal, members);
+    }
+
+    /** 不在启用名单里的成员也要有一行，显示名沿用旧实现的「已停用成员」。 */
+    private LedgerMemberNet net(Map<Long, LedgerMemberNet> nets, long memberId) {
+        return nets.computeIfAbsent(memberId, id -> new LedgerMemberNet("已停用成员"));
+    }
+
+    /** SUM(BIGINT) 可能超过 long；溢出必须转业务 400，不能回绕成负数。 */
+    private long exactCents(BigDecimal value) {
+        if (value == null) return 0L;
+        try {
+            return value.longValueExact();
+        } catch (ArithmeticException ex) {
+            throw bad("金额总和超出可表示范围");
+        }
     }
 
     private LedgerEntryVO write(

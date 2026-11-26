@@ -236,6 +236,54 @@ class LedgerIntegrationTest {
                 .isEqualTo(400);
     }
 
+    @Test
+    @DisplayName("空月份汇总：收支均为 0，启用成员仍以 0 净额出现")
+    void summaryOfEmptyMonthReturnsZeros() {
+        SessionPrincipal who = new SessionPrincipal(51, 501, "ADMIN", "s", "family");
+        roster.put(501L, List.of(new MemberApiVO(51L, "甲", "ADMIN")));
+
+        LedgerSummaryVO s = service.summary(who, bearer(who), YearMonth.now().toString());
+        assertThat(s.incomeCents()).isZero();
+        assertThat(s.expenseCents()).isZero();
+        assertThat(s.members()).hasSize(1);
+        assertThat(s.members().get(0).netCents()).isZero();
+    }
+
+    @Test
+    @DisplayName("聚合下推后仍严格按家庭隔离，不混入其他家庭的账目")
+    void summaryDoesNotMixHouseholds() {
+        String month = YearMonth.now().toString();
+        SessionPrincipal mine = new SessionPrincipal(61, 601, "ADMIN", "s", "family");
+        SessionPrincipal other = new SessionPrincipal(62, 602, "ADMIN", "s", "family");
+        roster.put(601L, List.of(new MemberApiVO(61L, "甲", "ADMIN")));
+        roster.put(602L, List.of(new MemberApiVO(62L, "乙", "ADMIN")));
+
+        service.create(mine, bearer(mine), income(700, 61));
+        service.create(other, bearer(other), income(9000, 62));
+        service.create(other, bearer(other),
+                expense(8000, 62, List.of(new LedgerSplitDTO(62L, 8000L))));
+
+        LedgerSummaryVO s = service.summary(mine, bearer(mine), month);
+        assertThat(s.incomeCents()).isEqualTo(700);
+        assertThat(s.expenseCents()).isZero();
+        assertThat(s.members()).extracting("memberId").containsExactly(61L);
+    }
+
+    @Test
+    @DisplayName("分组 SUM 超过 long 时返回 400，不回绕成负数")
+    void summaryOverflowReturns400() {
+        SessionPrincipal who = new SessionPrincipal(71, 701, "ADMIN", "s", "family");
+        roster.put(701L, List.of(new MemberApiVO(71L, "甲", "ADMIN")));
+        long max = Long.MAX_VALUE;
+        service.create(who, bearer(who), expense(max, 71, List.of(new LedgerSplitDTO(71L, max))));
+        service.create(who, bearer(who), expense(max, 71, List.of(new LedgerSplitDTO(71L, max))));
+
+        assertThatThrownBy(() -> service.summary(who, bearer(who), YearMonth.now().toString()))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(e -> ((ResponseStatusException) e).getStatusCode().value())
+                .isEqualTo(400);
+    }
+
     private long net(LedgerSummaryVO s, long memberId) {
         return s.members().stream()
                 .filter(m -> m.memberId() == memberId)

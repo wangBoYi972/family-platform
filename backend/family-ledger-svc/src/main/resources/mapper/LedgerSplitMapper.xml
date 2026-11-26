@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.familyhome.ledger.mapper.LedgerSplitMapper">
+    <resultMap id="aggregateRow" type="com.familyhome.ledger.model.LedgerAggregateRow">
+        <result column="type" property="type"/>
+        <result column="payer_id" property="payerId"/>
+        <result column="member_id" property="memberId"/>
+        <result column="amount_cents" property="amountCents"/>
+    </resultMap>
+
+    <!-- e 走 idx_ledger_entry_household_date 做月度范围过滤，s 走 uk_ledger_split_entry_member 关联。 -->
+    <select id="sumShareByMember" resultMap="aggregateRow">
+        SELECT s.member_id, SUM(CAST(s.amount_cents AS DECIMAL(38,0))) AS amount_cents
+        FROM ledger_entry e
+        JOIN ledger_split s
+          ON s.entry_id = e.id AND s.household_id = e.household_id
+        WHERE e.household_id = #{householdId}
+          AND e.type = 'EXPENSE'
+          AND e.occurred_on &gt;= #{start}
+          AND e.occurred_on &lt; #{end}
+        GROUP BY s.member_id
+    </select>
+</mapper>
