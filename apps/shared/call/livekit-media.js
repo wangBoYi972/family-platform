@@ -10,6 +10,13 @@
  * SDK 采用动态 import：未启用 SFU、或打包环境尚未安装 livekit-client 时，
  * mesh 链路完全不受影响（不会因模块解析失败而白屏）。
  */
+import {
+  mergeTracks,
+  removeRemoteStream,
+  dropParticipant,
+  buildRemoteStream
+} from "./livekit-streams.mjs";
+
 let sdkPromise = null;
 function loadSdk() {
   if (!sdkPromise) sdkPromise = import("livekit-client");
@@ -17,17 +24,29 @@ function loadSdk() {
 }
 
 export class LiveKitMedia {
-  constructor({ kind = "VIDEO", selfId = "", onStream, onPeerState, onDisconnected } = {}) {
+  constructor({
+    kind = "VIDEO",
+    selfId = "",
+    onStream,
+    onPeerState,
+    onDisconnected,
+    onReconnecting,
+    onReconnected
+  } = {}) {
     this.kind = kind;
     this.selfId = String(selfId);
     this.onStream = onStream || (() => {});
     this.onPeerState = onPeerState || (() => {});
     this.onDisconnected = onDisconnected || (() => {});
+    this.onReconnecting = onReconnecting || (() => {});
+    this.onReconnected = onReconnected || (() => {});
     this.room = null;
     this.local = null;
     this.audioTrack = null;
     this.videoTrack = null;
     this.closed = false;
+    // 远端轨状态：{ [identity]: { audio, video } }，与 UI 的 streams key 一一对应。
+    this.streamState = {};
   }
 
   /** 采集本地轨道并挂上事件监听；此时尚未连接房间，可在拨号阶段就显示本地预览。 */
@@ -39,18 +58,35 @@ export class LiveKitMedia {
     this.room = new Room({ adaptiveStream: true, dynacast: true, autoSubscribe: true });
 
     // identity 由服务端签发为 userId，因此这里拿到的 id 可直接作为 streams / tiles 的 key。
+    // audio 与 video 各触发一次 TrackSubscribed：按 kind 分槽后合成一条含全部轨的流，
+    // 避免 video 后到覆盖 audio 导致「听不到声音 / 纪要漏话」。
     this.room.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
       const id = String(participant?.identity || "");
       if (!id || !track?.mediaStreamTrack) return;
-      this.onStream(id, new MediaStream([track.mediaStreamTrack]));
+      this.streamState = mergeTracks(this.streamState, id, track.kind, track.mediaStreamTrack);
+      this.onStream(id, buildRemoteStream(this.streamState, id));
     });
     this.room.on(RoomEvent.TrackUnsubscribed, (track, _publication, participant) => {
       const id = String(participant?.identity || "");
-      if (id) this.onStream(id, null);
+      if (!id) return;
+      this.streamState = removeRemoteStream(this.streamState, id, track?.kind);
+      // 该成员两轨皆空 → buildRemoteStream 返回 null，触发 UI 移除 tile
+      this.onStream(id, buildRemoteStream(this.streamState, id));
     });
     this.room.on(RoomEvent.ParticipantConnected, p => this.onPeerState(String(p.identity), "connected"));
-    this.room.on(RoomEvent.ParticipantDisconnected, p => this.onPeerState(String(p.identity), "disconnected"));
-    this.room.on(RoomEvent.Disconnected, () => this.onDisconnected());
+    this.room.on(RoomEvent.ParticipantDisconnected, p => {
+      const id = String(p.identity);
+      this.streamState = dropParticipant(this.streamState, id);
+      this.onStream(id, null);
+      this.onPeerState(id, "disconnected");
+    });
+    // 重连用 SDK 内置机制，这里只把状态上报给 UI，不自己写定时器。
+    this.room.on(RoomEvent.Reconnecting, () => this.onReconnecting());
+    this.room.on(RoomEvent.Reconnected, () => this.onReconnected());
+    this.room.on(RoomEvent.Disconnected, () => {
+      this.streamState = {};
+      this.onDisconnected();
+    });
 
     this.audioTrack = await createLocalAudioTrack({
       echoCancellation: true,
@@ -140,5 +176,6 @@ export class LiveKitMedia {
     this.local = null;
     this.audioTrack = null;
     this.videoTrack = null;
+    this.streamState = {};
   }
 }

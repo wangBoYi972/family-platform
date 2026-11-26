@@ -35,6 +35,8 @@ const localStream = ref(null);
 const recording = ref(false);
 const recordOwner = ref(null);
 const recordBusy = ref(false);
+// 媒体链路状态：ok / reconnecting / lost，供 UI 提示与 E2E 断言（data-media-status）
+const mediaStatus = ref("ok");
 
 const streams = reactive({});
 const peerStates = reactive({});
@@ -328,9 +330,19 @@ function applySnapshot(snapshot) {
  */
 /** 远端流统一入口：两种媒体栈都走这里，录音器无需知道自己接的是 mesh 还是 SFU。 */
 function handleRemoteStream(id, stream) {
-  streams[id] = stream;
+  const key = String(id);
+  if (!stream) {
+    // 只赋 null 会留下 Web Audio source，重订阅时 addStream 幂等跳过 → 永久漏话
+    delete streams[key];
+    recorder?.removeStream(key);
+    return;
+  }
+  // 同一成员的多条轨会分次到达（video 后到、audio 后到）：先摘旧源再接新流，
+  // 保证录音器始终持有「含最新全部轨」的那条流，不会卡在纯视频的零音轨源上。
+  if (streams[key]) recorder?.removeStream(key);
+  streams[key] = stream;
   // 录音中后加入的成员也要进混音，否则他那段话在纪要里会凭空消失
-  recorder?.addStream(id, stream);
+  recorder?.addStream(key, stream);
 }
 
 function handlePeerState(id, state) {
@@ -347,7 +359,16 @@ async function prepareMedia() {
         selfId: selfId.value,
         onStream: handleRemoteStream,
         onPeerState: handlePeerState,
-        onDisconnected: () => warn("LiveKit 连接已断开")
+        onDisconnected: () => {
+          mediaStatus.value = "lost";
+          warn("LiveKit 连接已断开");
+        },
+        onReconnecting: () => {
+          mediaStatus.value = "reconnecting";
+        },
+        onReconnected: () => {
+          mediaStatus.value = "ok";
+        }
       });
       try {
         localStream.value = await candidate.openLocal();
@@ -533,6 +554,7 @@ function resetMedia() {
   livekit?.close();
   livekit = null;
   liveJoined = false;
+  mediaStatus.value = "ok";
   localStream.value = null;
   Object.keys(streams).forEach(key => delete streams[key]);
   Object.keys(peerStates).forEach(key => delete peerStates[key]);
@@ -717,12 +739,12 @@ onBeforeUnmount(() => {
   client?.close();
 });
 
-defineExpose({ openDial, openDialWith });
+defineExpose({ openDial, openDialWith, mediaStatus });
 </script>
 
 <template>
   <view v-if="visible" class="call-layer">
-    <view class="call-card">
+    <view class="call-card" :data-media-status="mediaStatus">
       <!-- 拨号面板 -->
       <template v-if="stage === 'dial'">
         <view class="head">
@@ -777,6 +799,9 @@ defineExpose({ openDial, openDialWith });
           <view class="live-left">
             <text class="title">{{ kind === 'VIDEO' ? '视频通话' : '语音通话' }}</text>
             <text class="sub">{{ stageTitle }}</text>
+            <!-- 断线态必须让用户看得见：重连中 / 已断开分别提示，正常挂断时 mediaStatus 已复位为 ok -->
+            <text v-if="mediaStatus === 'reconnecting'" class="media-state reconnecting">媒体重连中…</text>
+            <text v-else-if="mediaStatus === 'lost'" class="media-state lost">网络不稳定，可挂断重拨</text>
             <!-- 录音必须有醒目状态：房间里每个人都该一眼看到自己正在被录 -->
             <text v-if="recording" class="rec-badge">
               ● 录音中{{ String(recordOwner) === selfId ? '（由我录制）' : '（' + nameOf(recordOwner) + ' 录制）' }}
@@ -1195,6 +1220,14 @@ defineExpose({ openDial, openDialWith });
   color: #c24055;
   font-weight: 600;
 }
+.media-state {
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 1.6;
+  font-weight: 600;
+}
+.media-state.reconnecting { color: #b8791f; }
+.media-state.lost { color: #c24055; }
 .ctrl-label {
   font-size: 10px;
   color: var(--c-muted);
