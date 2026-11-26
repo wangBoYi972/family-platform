@@ -98,3 +98,67 @@ groups:
         annotations:
           summary: "活跃家庭数为 0"
           description: "若为生产环境且非维护窗口，可能是登录链路或 bootstrap 异常。"
+
+  # 本轮工程链路改动新增的守卫规则：网关限流/会话校验 + AI 可用性。
+  # AI 指标由 family-ai-svc 的 AiMetrics 暴露（Micrometer 点号命名 -> Prometheus 下划线 + _total/_seconds）。
+  # 口径约束：本地配额/并发拒绝（family_ai_quota_reject_total）是正常业务行为，只进看板、不接告警；
+  #           上游 DashScope 限流（model_call_total{outcome="rate_limited"}）才作可用性信号。
+  - name: family-change-guard
+    rules:
+      - alert: GatewayRateLimitSpike
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="family-gateway",status="429"}[5m]))
+          / clamp_min(sum(rate(http_server_requests_seconds_count{job="family-gateway"}[5m])), 0.001) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "网关 429 限流占比 {{ $value | humanizePercentage }}"
+          description: "近 5 分钟网关限流占比超过 5%，可能被刷或限流规则过严。"
+
+      - alert: SessionVerifyFailure
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="family-gateway",status="401",uri!~"/api/auth/.*"}[5m]))
+          / clamp_min(sum(rate(http_server_requests_seconds_count{job="family-gateway",uri!~"/api/auth/.*"}[5m])), 0.001) > 0.2
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "网关会话校验失败率 {{ $value | humanizePercentage }}"
+          description: "排除登录接口后 401 占比超过 20%，若各服务 JWT 密钥不一致会命中此条。"
+
+      - alert: AiAllCandidatesExhausted
+        expr: increase(family_ai_model_exhausted_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "AI 所有候选模型均失败（5 分钟内 {{ $value }} 次）"
+          description: "仅 FAMILY_AI_ENABLED=true 时生效；多模型 fallback 全部耗尽，AI 能力不可用。"
+
+      - alert: AiUpstreamRateLimited
+        expr: rate(family_ai_model_call_total{outcome="rate_limited"}[5m]) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI 上游限流 {{ $value }} 次/秒"
+          description: "DashScope 等上游返回 429 频繁，注意配额与换模型；本地配额拒绝走 family_ai_quota_reject_total，不计入本告警。"
+
+      - alert: AiFirstTokenSlow
+        expr: histogram_quantile(0.95, by (le, scenario, model) (rate(family_ai_first_token_duration_seconds_bucket[5m]))) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI 首 token P95 {{ $value }}s（scenario={{ $labels.scenario }}, model={{ $labels.model }}）"
+          description: "首 token 延迟超过 10s，用户体感差，检查上游与网络。"
+
+      - alert: AiCircuitOpen
+        expr: max by(model) (family_ai_circuit_state) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "AI 模型 {{ $labels.model }} 熔断打开"
+          description: "熔断为内存态、各副本独立，任一实例 open 即触发（用 max 不用 sum，sum 会把 0/1 加总成假阳性）。"

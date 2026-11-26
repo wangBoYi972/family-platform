@@ -32,12 +32,27 @@ jobs:
             backend/**/target/archunit-reports
           if-no-files-found: ignore
 
+  # 前端四端构建矩阵：admin-web 走 vite build，三个 uni 端走 build:h5。
+  # fail-fast:false 让四端并行且互不掩盖失败；各 app 独立 lockfile，分别缓存与 frozen 安装。
   frontend:
-    name: Admin web build
+    name: Frontend build (${{ matrix.app }})
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: apps/admin-web
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: admin-web
+            script: build
+            dist: apps/admin-web/dist
+          - app: mini-family
+            script: build:h5
+            dist: apps/mini-family/dist/build/h5
+          - app: mini-archive
+            script: build:h5
+            dist: apps/mini-archive/dist/build/h5
+          - app: mobile-app
+            script: build:h5
+            dist: apps/mobile-app/dist/build/h5
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -45,19 +60,42 @@ jobs:
           version: 9
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: pnpm
-          cache-dependency-path: apps/admin-web/pnpm-lock.yaml
+          cache-dependency-path: apps/${{ matrix.app }}/pnpm-lock.yaml
       - name: Install
+        working-directory: apps/${{ matrix.app }}
         run: pnpm install --frozen-lockfile
-      - name: Build
-        run: pnpm build
+      - name: Build (${{ matrix.script }})
+        working-directory: apps/${{ matrix.app }}
+        run: pnpm ${{ matrix.script }}
       - name: Upload dist
         uses: actions/upload-artifact@v4
         with:
-          name: admin-web-dist
-          path: apps/admin-web/dist
+          name: ${{ matrix.app }}-dist
+          path: ${{ matrix.dist }}
           if-no-files-found: error
+
+  # shared 纯逻辑单测：无打包步骤，install 后直接 node --test（自动发现 *.test.mjs，含 panels/ 子目录）。
+  shared-unit-test:
+    name: Shared unit tests (node --test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+          cache-dependency-path: apps/shared/pnpm-lock.yaml
+      - name: Install
+        working-directory: apps/shared
+        run: pnpm install --frozen-lockfile
+      - name: Unit test
+        working-directory: apps/shared
+        run: node --test
 
   # 依赖漏洞扫描为独立步骤，失败不阻断主流程（结果以 artifact 供人工核验）。
   dependency-scan:
