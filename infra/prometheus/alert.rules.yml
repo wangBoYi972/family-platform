@@ -99,10 +99,8 @@ groups:
           summary: "活跃家庭数为 0"
           description: "若为生产环境且非维护窗口，可能是登录链路或 bootstrap 异常。"
 
-  # 本轮工程链路改动新增的守卫规则：网关限流/会话校验 + AI 可用性。
-  # AI 指标由 family-ai-svc 的 AiMetrics 暴露（Micrometer 点号命名 -> Prometheus 下划线 + _total/_seconds）。
-  # 口径约束：本地配额/并发拒绝（family_ai_quota_reject_total）是正常业务行为，只进看板、不接告警；
-  #           上游 DashScope 限流（model_call_total{outcome="rate_limited"}）才作可用性信号。
+  # 本轮工程链路改动新增的网关守卫：限流 + 会话校验。
+  # 口径：本轮复用 http_server_requests 状态码，不新增网关专用 Counter（家庭规模足够）。
   - name: family-change-guard
     rules:
       - alert: GatewayRateLimitSpike
@@ -127,6 +125,11 @@ groups:
           summary: "网关会话校验失败率 {{ $value | humanizePercentage }}"
           description: "排除登录接口后 401 占比超过 20%，若各服务 JWT 密钥不一致会命中此条。"
 
+  # AI 可用性守卫：指标由 family-ai-svc 的 AiMetrics 暴露（Micrometer 点号 -> Prometheus 下划线 + _total/_seconds）。
+  # 口径约束：本地配额/并发拒绝（family_ai_quota_reject_total）是正常业务行为，只进看板、不接告警；
+  #           上游 DashScope 限流（model_call_total{outcome="rate_limited"}）才作可用性信号。
+  - name: family-ai-guard
+    rules:
       - alert: AiAllCandidatesExhausted
         expr: increase(family_ai_model_exhausted_total[5m]) > 0
         for: 0m
