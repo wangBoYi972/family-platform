@@ -20,6 +20,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 /**
  * 跨数据源搜索工具。
@@ -62,7 +64,8 @@ public class SearchFamilyDataTool implements Tool {
                 NAME,
                 "跨数据源关键字搜索：任务、日程、动态、相册、公告、档案、文件。用于「找东西」类问题，如「体检报告放在哪」「上次发的照片」。",
                 ToolDefinition.ParametersSpec.object(
-                        Map.of("keyword", ToolDefinition.PropertySpec.string("搜索关键字，至少 2 个字")),
+                        Map.of("keyword", ToolDefinition.PropertySpec.string(
+                                "搜索关键字，至少 2 个字，最多 50 个字", 2, 50)),
                         "keyword"
                 )
         );
@@ -101,12 +104,19 @@ public class SearchFamilyDataTool implements Tool {
                     () -> safeCall(() -> fileClient.searchFiles(bearer, keyword, 1, 5)),
                     executor);
 
-            // 等待所有查询完成（超时保护由 Feign 客户端的 readTimeout 控制）
-            CompletableFuture.allOf(tasks, calendar, dynamics, albums, notices, archives, files).join();
+            // 7 路并发必须设总超时：只靠 Feign 单路 readTimeout 无法约束整体占用时长。
+            // 超时不抛异常，已完成的数据源照常返回，未完成的标成 timeout，让模型有东西可答。
+            try {
+                CompletableFuture.allOf(tasks, calendar, dynamics, albums, notices, archives, files)
+                        .get(8, TimeUnit.SECONDS);
+            } catch (TimeoutException e) {
+                log.warn("跨源搜索部分数据源超时，返回已完成部分：keyword={}", keyword);
+            }
 
             String result = String.format(
                     "{\"tasks\":%s,\"calendar\":%s,\"dynamics\":%s,\"albums\":%s,\"notices\":%s,\"archives\":%s,\"files\":%s}",
-                    tasks.get(), calendar.get(), dynamics.get(), albums.get(), notices.get(), archives.get(), files.get()
+                    part(tasks), part(calendar), part(dynamics), part(albums),
+                    part(notices), part(archives), part(files)
             );
 
             return ToolResult.success(result);
@@ -126,6 +136,19 @@ public class SearchFamilyDataTool implements Tool {
         } catch (JsonProcessingException e) {
             log.warn("解析搜索关键字失败：{}", argumentsJson, e);
             return null;
+        }
+    }
+
+    /** 已完成的取真实结果，未完成的给可解释的占位，不让一处慢源拖垮整次回答。 */
+    private String part(CompletableFuture<String> future) {
+        if (!future.isDone()) return "{\"error\":\"数据源超时\"}";
+        try {
+            return future.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "{\"error\":\"数据源中断\"}";
+        } catch (ExecutionException e) {
+            return "{\"error\":\"数据源不可用\"}";
         }
     }
 

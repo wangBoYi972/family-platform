@@ -1,5 +1,9 @@
 server:
   port: 8091
+  # Java 21 虚拟线程：SSE 长连接不再占用 Tomcat 平台线程，同步写法保持不变。
+  threads:
+    virtual:
+      enabled: true
 spring:
   application:
     name: family-ai-svc
@@ -62,6 +66,18 @@ family:
     user-url: ${FAMILY_AI_USER_URL:http://127.0.0.1:8081}
     # 管理端保存的 key/开关落盘位置（已被 .gitignore 覆盖）；删除该文件即恢复环境变量
     config-file: ${FAMILY_AI_CONFIG_FILE:.local/ai-settings.json}
+    # 加固预算（生产缺省；local profile 会覆盖 admin-write-enabled）
+    first-token-timeout-ms: ${FAMILY_AI_FIRST_TOKEN_TIMEOUT_MS:10000}
+    total-timeout-ms: ${FAMILY_AI_TOTAL_TIMEOUT_MS:60000}
+    per-call-timeout-ms: ${FAMILY_AI_PER_CALL_TIMEOUT_MS:20000}
+    asr-timeout-ms: ${FAMILY_AI_ASR_TIMEOUT_MS:60000}
+    minutes-timeout-ms: ${FAMILY_AI_MINUTES_TIMEOUT_MS:60000}
+    daily-token-budget: ${FAMILY_AI_DAILY_TOKEN_BUDGET:100000}
+    max-concurrent-per-user: ${FAMILY_AI_MAX_CONCURRENT_PER_USER:1}
+    circuit-failure-threshold: ${FAMILY_AI_CIRCUIT_FAILURE_THRESHOLD:3}
+    circuit-open-seconds: ${FAMILY_AI_CIRCUIT_OPEN_SECONDS:300}
+    # 生产必须保持 false：API key 只能由环境变量注入（env-only）
+    admin-write-enabled: ${FAMILY_AI_ADMIN_WRITE_ENABLED:false}
 springdoc:
   api-docs:
     enabled: ${FAMILY_DOCS_ENABLED:false}

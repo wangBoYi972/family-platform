@@ -42,14 +42,21 @@ public record ToolDefinition(
     public record PropertySpec(
             String type,
             String description,
-            @JsonProperty("enum") List<String> enumValues
+            @JsonProperty("enum") List<String> enumValues,
+            Integer minLength,
+            Integer maxLength,
+            String pattern
     ) {
         public static PropertySpec string(String description) {
-            return new PropertySpec("string", description, null);
+            return new PropertySpec("string", description, null, null, null, null);
+        }
+
+        public static PropertySpec string(String description, int minLength, int maxLength) {
+            return new PropertySpec("string", description, null, minLength, maxLength, null);
         }
 
         public static PropertySpec stringEnum(String description, String... values) {
-            return new PropertySpec("string", description, List.of(values));
+            return new PropertySpec("string", description, List.of(values), null, null, null);
         }
     }
 }

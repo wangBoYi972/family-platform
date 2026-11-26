@@ -8,6 +8,7 @@ import com.familyhome.security.SessionPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -42,6 +43,7 @@ class AiAdminControllerTest {
         assertThat(result.enabled()).isTrue();
         assertThat(result.ready()).isTrue();
         assertThat(result.maskedKey()).isEqualTo("sk-****1234");
+        assertThat(result.writable()).isTrue();
         assertThat(body).doesNotContain(key);
     }
 
@@ -104,6 +106,31 @@ class AiAdminControllerTest {
         assertThat(effective.usable()).isTrue();
     }
 
+    @Test
+    @DisplayName("生产 profile：PUT 保存 key 返回 403，GET 仍只回掩码且 writable=false")
+    void productionIsEnvOnlyButStillReadable() throws Exception {
+        Path file = tempConfig();
+        AiProperties prod = new AiProperties(true, "sk-env-key", "http://model", "qwen-plus", "", 3,
+                "qwen3-asr-flash", "http://content", "http://file", "http://archive", "http://user",
+                file.toString(), 10_000L, 60_000L, 20_000L, 60_000L, 60_000L, 100_000L,
+                1, 3, 300, false);
+        AiAdminController controller = new AiAdminController();
+        setField(controller, "config", open(prod));
+        setField(controller, "properties", prod);
+        setField(controller, "models", new com.familyhome.ai.service.ModelSelector(prod));
+
+        assertThatThrownBy(() -> controller.update(asAdmin(),
+                new com.familyhome.ai.dto.AiSettingsDTO(true, "sk-ws-new-1234")))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(e -> assertThat(((ResponseStatusException) e).getStatusCode())
+                        .isEqualTo(HttpStatus.FORBIDDEN));
+
+        var view = controller.get(asAdmin()).data();
+        assertThat(view.writable()).isFalse();
+        assertThat(view.maskedKey()).isEqualTo("sk-****-key");
+        assertThat(view.source()).isEqualTo("env");
+    }
+
     // ---- 脚手架 ----
 
     private AiAdminController controller() throws Exception {
@@ -131,8 +158,10 @@ class AiAdminControllerTest {
     }
 
     private AiProperties properties(Path configFile, String envKey) {
+        // 这些用例验证的是管理端写入能力，等价于 local profile（admin-write-enabled=true）
         return new AiProperties(true, envKey, "http://model", "qwen-plus", null, 3, "qwen3-asr-flash",
-                "http://content", "http://file", "http://archive", "http://user", configFile.toString());
+                "http://content", "http://file", "http://archive", "http://user", configFile.toString(),
+                10_000L, 60_000L, 20_000L, 60_000L, 60_000L, 100_000L, 1, 3, 300, true);
     }
 
     private static void setField(Object target, String name, Object value) throws Exception {

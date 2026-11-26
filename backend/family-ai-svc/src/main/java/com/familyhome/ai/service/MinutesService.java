@@ -68,6 +68,7 @@ public class MinutesService {
 
         ObjectNode body = json.createObjectNode();
         body.put("stream", false);
+        body.put("max_tokens", 2048);
         ArrayNode messages = body.putArray("messages");
         messages.addObject().put("role", "system").put("content", systemPrompt());
         ObjectNode user = messages.addObject();
@@ -83,7 +84,7 @@ public class MinutesService {
             for (String model : models.candidates()) {
                 body.put("model", model);
                 HttpRequest request = HttpRequest.newBuilder(URI.create(properties.baseUrl() + "/chat/completions"))
-                        .timeout(Duration.ofSeconds(90))
+                        .timeout(Duration.ofMillis(properties.minutesTimeoutMs()))
                         .header("Authorization", "Bearer " + settings.apiKey())
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body), StandardCharsets.UTF_8))
@@ -104,6 +105,8 @@ public class MinutesService {
                     credential = true;
                     break;
                 }
+                // 计入熔断：与对话共用同一份模型健康度
+                models.markFailure(model);
                 if (!(attempt.statusCode() == 403 || attempt.statusCode() == 404
                         || attempt.statusCode() == 429 || attempt.statusCode() >= 500)) break;
             }

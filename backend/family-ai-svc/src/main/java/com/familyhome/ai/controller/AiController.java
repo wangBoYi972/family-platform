@@ -4,6 +4,7 @@ import com.familyhome.ai.config.AiConfigStore;
 import com.familyhome.ai.dto.AiHistoryMessage;
 import com.familyhome.ai.dto.ChatRequest;
 import com.familyhome.ai.service.AiHistoryService;
+import com.familyhome.ai.service.AiQuotaGuard;
 import com.familyhome.ai.service.AiService;
 import com.familyhome.common.api.ApiResponse;
 import com.familyhome.security.SessionPrincipal;
@@ -49,6 +50,9 @@ public class AiController {
     @Autowired
     private AiConfigStore config;
 
+    @Autowired
+    private AiQuotaGuard quota;
+
     /** 当前用户自己的助手历史。未配置模型时也能读，换设备不至于一片空白。 */
     @GetMapping("/history")
     public ApiResponse<List<AiHistoryMessage>> history(HttpServletRequest request) {
@@ -77,26 +81,35 @@ public class AiController {
         // 前端只能看到空响应的 503，连「未配置」这个原因都拿不到。
         if (!config.effective().usable())
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "AI 助手未配置");
-        // 提问先落库：模型中途断了，这句问题也还在，换台设备打开看得到。
-        // 带 clientId 时同一提问只插一次，超时重发不会变成两行。
-        String question = history.latestUserText(input.messages());
-        if (question != null) history.remember(principal, "user", question, input.clientId());
-        response.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
-        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        PrintWriter writer = response.getWriter();
-        StringBuilder reply = new StringBuilder();
-        // 同步写流：一次 AI 回答 30 秒内，家庭应用并发量级下占用一个容器线程完全可接受，
-        // 比 SseEmitter + 手动线程管理简单可靠（断线时 writer 抛异常，由上层捕获停止生成）。
-        service.chat(input.messages(), request.getHeader("Authorization"), line -> {
-            writer.write("data: " + line + "\n\n");
-            writer.flush();
-            history.absorb(line, reply);
-        });
+        // 并发占位与日配额预检必须在取 writer 之前：一旦声明了 SSE，异常就写不出 JSON 错误体。
+        // 每用户并发=1，同一时刻第二个请求直接 429，超时重发不会把模型账单翻倍。
+        Long userId = principal.userId();
+        quota.acquire(userId);
         try {
-            history.remember(principal, "assistant", reply.toString());
-        } catch (RuntimeException ex) {
-            // 用户已经看到回答。落库失败只记日志，不能再往已经开始的 SSE 里抛 500。
-            log.warn("AI 回答已返回，但写入历史失败: userId={}", principal.userId(), ex);
+            // 提问先落库：模型中途断了，这句问题也还在，换台设备打开看得到。
+            // 带 clientId 时同一提问只插一次，超时重发不会变成两行。
+            String question = history.latestUserText(input.messages());
+            if (question != null) history.remember(principal, "user", question, input.clientId());
+            response.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
+            response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+            PrintWriter writer = response.getWriter();
+            StringBuilder reply = new StringBuilder();
+            // 同步写流：Tomcat 已开启 Java 21 虚拟线程，长连接不再占用平台线程；
+            // 保持同步写法可沿用现有鉴权过滤器链与断线即停的语义。
+            service.chat(input.messages(), request.getHeader("Authorization"), line -> {
+                writer.write("data: " + line + "\n\n");
+                writer.flush();
+                history.absorb(line, reply);
+            }, userId);
+            try {
+                history.remember(principal, "assistant", reply.toString());
+            } catch (RuntimeException ex) {
+                // 用户已经看到回答。落库失败只记日志，不能再往已经开始的 SSE 里抛 500。
+                log.warn("AI 回答已返回，但写入历史失败: userId={}", userId, ex);
+            }
+        } finally {
+            // 异常、超时、断线都要释放槽位，否则用户会被自己的僵尸占位挡住下一次提问
+            quota.release(userId);
         }
     }
 }

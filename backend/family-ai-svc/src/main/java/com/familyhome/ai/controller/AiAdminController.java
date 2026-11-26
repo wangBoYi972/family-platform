@@ -60,6 +60,7 @@ public class AiAdminController {
                 settings.source(),
                 models.current(),
                 models.configured(),
-                properties.baseUrl());
+                properties.baseUrl(),
+                properties.adminWriteEnabled());
     }
 }

@@ -26,6 +26,8 @@ family:
     file-url: http://127.0.0.1:8087
     archive-url: http://127.0.0.1:8088
     user-url: http://127.0.0.1:8081
+    # 本地开发允许管理端把 key 落到 .local/ai-settings.json；生产 profile 不要用这个文件
+    admin-write-enabled: true
 springdoc:
   api-docs:
     enabled: true

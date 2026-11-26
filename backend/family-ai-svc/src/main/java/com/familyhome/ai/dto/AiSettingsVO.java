@@ -21,4 +21,6 @@ public record AiSettingsVO(
         String source,
         String model,
         List<String> models,
-        String baseUrl) {}
+        String baseUrl,
+        /** 当前 profile 是否允许在管理端保存 key；生产为 false，前端据此隐藏保存按钮。 */
+        boolean writable) {}

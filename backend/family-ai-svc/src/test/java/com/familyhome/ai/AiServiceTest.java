@@ -9,6 +9,7 @@ import com.familyhome.ai.dto.ChatRequest;
 import com.familyhome.ai.service.AiService;
 import com.familyhome.ai.service.ModelSelector;
 import com.familyhome.ai.tool.ToolRegistry;
+import com.familyhome.ai.tool.result.ToolResult;
 import com.familyhome.ai.tool.impl.ListCalendarTool;
 import com.familyhome.ai.tool.impl.ListTasksTool;
 import com.familyhome.ai.tool.impl.SearchFamilyDataTool;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -31,6 +33,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -39,6 +43,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -49,16 +54,22 @@ class AiServiceTest {
 
     private final ObjectMapper json = new ObjectMapper();
     private HttpServer fake;
+    private ExecutorService fakeExecutor;
 
     @BeforeEach
     void startFake() throws Exception {
         fake = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        // 慢首字节用例里第一个 handler 会 sleep；单线程默认 executor 会把后续候选请求
+        // 一起堵住，导致「换模型」根本没机会发生。
+        fakeExecutor = Executors.newFixedThreadPool(4);
+        fake.setExecutor(fakeExecutor);
         fake.start();
     }
 
     @AfterEach
     void stopFake() {
         if (fake != null) fake.stop(0);
+        if (fakeExecutor != null) fakeExecutor.shutdownNow();
     }
 
     @Test
@@ -111,8 +122,7 @@ class AiServiceTest {
     @Test
     @DisplayName("配置未启用时抛 503")
     void throws503WhenDisabled() {
-        AiProperties properties = new AiProperties(false, null, null, null, null, 3, null,
-                null, null, null, null, tempConfig());
+        AiProperties properties = props(false, null, null, null, null, 3, false);
         AiService service = new AiService(properties, new AiConfigStore(json, properties),
                 mockRegistry(), new ModelSelector(properties));
         assertThatThrownBy(() -> run(service, "测试"))
@@ -185,6 +195,101 @@ class AiServiceTest {
         assertThat(events).anyMatch(e -> e.contains("密钥无效"));
     }
 
+    @Test
+    @DisplayName("首 token 超预算时判该候选不可用并换模型")
+    void fallsBackWhenFirstTokenTooLate() {
+        AtomicInteger calls = new AtomicInteger();
+        fake.createContext("/chat/completions", ex -> {
+            int call = calls.incrementAndGet();
+            // 响应头立即返回，把延迟放在首个 body chunk 上——这样 send() 不会被
+            // header 超时干扰，测的是看门狗真正负责的「首 token 静默」场景。
+            ex.sendResponseHeaders(200, 0);
+            try (OutputStream os = ex.getResponseBody()) {
+                if (call == 1) {
+                    try {
+                        Thread.sleep(600);   // 远超 100ms 首 token 预算
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+                os.write(("data: " + delta("备用回答") + "\n\n").getBytes(StandardCharsets.UTF_8));
+                os.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+                os.flush();
+            } catch (IOException ignored) {
+                // 客户端按时掐断是预期行为
+            }
+        });
+
+        List<String> events = new ArrayList<>();
+        serviceOf(budgetProps(100L, 30_000L, 3, "qwen-flash"))
+                .chat(List.of(new ChatRequest.Message("user", "hi")), "Bearer t", events::add);
+
+        assertThat(calls.get()).isEqualTo(2);
+        assertThat(events).contains("{\"type\":\"delta\",\"text\":\"备用回答\"}", "{\"type\":\"done\"}");
+    }
+
+    @Test
+    @DisplayName("模型持续输出不结束时仍在总预算内收尾，不会挂死")
+    void stopsAtTotalBudget() {
+        fake.createContext("/chat/completions", ex -> {
+            // chunked 响应：保持流打开，看门狗到点关闭客户端连接应让 readLine 醒来
+            ex.sendResponseHeaders(200, 0);
+            try (OutputStream os = ex.getResponseBody()) {
+                for (int i = 0; i < 60; i++) {
+                    os.write(("data: " + delta("啊") + "\n\n").getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                    Thread.sleep(50);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (IOException ignored) {
+                // 客户端按时掐断连接是预期行为
+            }
+        });
+
+        List<String> events = new ArrayList<>();
+        long start = System.currentTimeMillis();
+        serviceOf(budgetProps(100L, 400L, 3, ""))
+                .chat(List.of(new ChatRequest.Message("user", "hi")), "Bearer t", events::add);
+        long elapsed = System.currentTimeMillis() - start;
+
+        assertThat(elapsed).isLessThan(3_000L);
+        assertThat(events).contains("{\"type\":\"done\"}");
+    }
+
+    @Test
+    @DisplayName("同一模型连续失败达阈值后熔断，后续请求不再发给它")
+    void circuitBreakerSkipsModelAfterThreshold() {
+        AtomicInteger preferredCalls = new AtomicInteger();
+        fake.createContext("/chat/completions", ex -> {
+            String model = json(readBody(ex)).path("model").asText("");
+            if ("qwen-plus".equals(model)) preferredCalls.incrementAndGet();
+            fail(ex, 500, "server_error");
+        });
+        AiService service = serviceOf(budgetProps(10_000L, 60_000L, 3, "qwen-flash"));
+
+        for (int i = 0; i < 3; i++) run(service, "hi");
+        int before = preferredCalls.get();
+        run(service, "hi");
+
+        assertThat(before).isEqualTo(3);
+        assertThat(preferredCalls.get()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("工具参数白名单：非法 status 直接失败，绝不调用下游")
+    void rejectsInvalidToolArgumentBeforeDownstreamCall() {
+        ContentServiceClient client = mock(ContentServiceClient.class);
+        ToolRegistry registry = new ToolRegistry(List.of(new ListTasksTool(client, json)));
+        registry.init();   // 手工 new 不走 @PostConstruct，需显式注册
+
+        ToolResult result = registry.execute("list_tasks", "{\"status\":\"INVALID\"}", "Bearer t");
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.error()).contains("status 非法");
+        verifyNoInteractions(client);
+    }
+
     // ---- 脚手架 ----
 
     private AiService service(int maxToolRounds) {
@@ -196,8 +301,7 @@ class AiServiceTest {
     /** 指定首选与降级候选，用于验证换模型的行为。 */
     private AiService noToolsService(String model, String fallbacks) {
         String baseUrl = "http://127.0.0.1:" + fake.getAddress().getPort();
-        AiProperties properties = new AiProperties(true, "test-key", baseUrl, model, fallbacks, 3,
-                "qwen3-asr-flash", null, null, null, null, tempConfig());
+        AiProperties properties = props(true, "test-key", baseUrl, model, fallbacks, 3, false);
         return new AiService(properties, new AiConfigStore(json, properties), mockRegistry(),
                 new ModelSelector(properties));
     }
@@ -232,8 +336,29 @@ class AiServiceTest {
 
     private AiProperties properties(boolean enabled, String apiKey, int maxToolRounds) {
         String baseUrl = "http://127.0.0.1:" + fake.getAddress().getPort();
-        return new AiProperties(enabled, apiKey, baseUrl, "qwen-plus", null, maxToolRounds, "qwen3-asr-flash",
-                null, null, null, null, tempConfig());
+        return props(enabled, apiKey, baseUrl, "qwen-plus", null, maxToolRounds, false);
+    }
+
+    /** 统一构造 AiProperties；加固字段取缺省，方便各用例只关心自己要验证的维度。 */
+    private AiProperties props(boolean enabled, String apiKey, String baseUrl, String model, String models,
+                               int rounds, boolean adminWriteEnabled) {
+        return new AiProperties(enabled, apiKey, baseUrl, model, models, rounds, "qwen3-asr-flash",
+                null, null, null, null, tempConfig(),
+                10_000L, 60_000L, 20_000L, 60_000L, 60_000L, 100_000L, 1, 3, 300, adminWriteEnabled);
+    }
+
+    /** 缩短预算以便单测快速覆盖超时与熔断，不影响生产缺省值。 */
+    private AiProperties budgetProps(long firstTokenMs, long totalMs, int failureThreshold, String fallbacks) {
+        String baseUrl = "http://127.0.0.1:" + fake.getAddress().getPort();
+        return new AiProperties(true, "test-key", baseUrl, "qwen-plus", fallbacks, 3, "qwen3-asr-flash",
+                null, null, null, null, tempConfig(),
+                firstTokenMs, totalMs, 20_000L, 60_000L, 60_000L, 100_000L,
+                1, failureThreshold, 300, false);
+    }
+
+    private AiService serviceOf(AiProperties properties) {
+        return new AiService(properties, new AiConfigStore(json, properties), mockRegistry(),
+                new ModelSelector(properties));
     }
 
     private String tempConfig() {

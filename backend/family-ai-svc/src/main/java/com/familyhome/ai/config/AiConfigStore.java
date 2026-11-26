@@ -8,7 +8,9 @@ import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -98,6 +100,12 @@ public class AiConfigStore {
      * 管理员关掉再打开时不用重新粘贴一遍。
      */
     public synchronized Effective save(boolean enabled, String apiKey) {
+        // 生产（profile 未开启 admin-write-enabled）禁止把明文 key 写到本机文件：
+        // 多副本各存一份会导致「A 副本改 key、B 副本仍用旧 key」，且明文落盘不可审计。
+        // 读接口与掩码回显保留，管理员仍能看到当前生效的是哪把 key、来自哪里。
+        if (!properties.adminWriteEnabled())
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "生产环境仅支持环境变量配置 AI 凭证");
         String key = apiKey == null || apiKey.isBlank() ? effective().apiKey() : apiKey.trim();
         Setting next = new Setting(enabled, key == null ? "" : key);
         if (!write(next)) {

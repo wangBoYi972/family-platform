@@ -96,7 +96,7 @@ public class AsrService {
     private JsonNode post(ObjectNode body, String apiKey) {
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(properties.baseUrl() + "/chat/completions"))
-                    .timeout(Duration.ofSeconds(180))
+                    .timeout(Duration.ofMillis(properties.asrTimeoutMs()))
                     .header("Authorization", "Bearer " + apiKey)
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body), StandardCharsets.UTF_8))
