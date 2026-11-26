@@ -52,6 +52,8 @@ springdoc:
   swagger-ui:
     enabled: ${FAMILY_DOCS_ENABLED:false}
 family:
+  auth:
+    jwt-secret: ${FAMILY_JWT_SECRET:}
   messaging:
     enabled: ${FAMILY_MESSAGING_ENABLED:false}
     # 已发布事件的保留天数，超期由 OutboxPublisher 定时清理
@@ -59,6 +61,9 @@ family:
     service-name: family-file-svc
     exchange: family.events
   file:
+    # 上传时按魔数校验真实类型与扩展名是否一致；prod 必开，local 可关闭以兼容历史文件。
+    magic-check:
+      enabled: ${FAMILY_FILE_MAGIC_CHECK:true}
     storage:
       type: ${FAMILY_FILE_STORAGE_TYPE:local}
       root: ${FAMILY_FILE_ROOT:./.local/files}

@@ -69,6 +69,8 @@ family:
     jwt-secret: ${FAMILY_JWT_SECRET:}
   gateway:
     rate-limit:
-      enabled: ${FAMILY_RATE_LIMIT_ENABLED:false}
+      enabled: ${FAMILY_RATE_LIMIT_ENABLED:true}
       replenish-rate: ${FAMILY_RATE_LIMIT_REPLENISH:20}
       burst-capacity: ${FAMILY_RATE_LIMIT_BURST:40}
+    # 仅当直连客户端 IP 命中该白名单时才采信 X-Forwarded-For；留空 = 一律忽略该头，用 remoteAddress。
+    trusted-proxies: ${FAMILY_GATEWAY_TRUSTED_PROXIES:}

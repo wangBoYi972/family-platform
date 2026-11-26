@@ -51,6 +51,11 @@ springdoc:
   swagger-ui:
     enabled: ${FAMILY_DOCS_ENABLED:false}
 family:
+  auth:
+    jwt-secret: ${FAMILY_JWT_SECRET:}
+  # 调用 user-svc /internal/wx/notify 时携带的共享令牌，prod 必填
+  internal:
+    token: ${FAMILY_INTERNAL_TOKEN:}
   messaging:
     enabled: ${FAMILY_MESSAGING_ENABLED:false}
     # 已发布事件的保留天数，超期由 OutboxPublisher 定时清理

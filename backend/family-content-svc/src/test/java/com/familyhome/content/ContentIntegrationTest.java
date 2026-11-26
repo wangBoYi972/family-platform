@@ -149,8 +149,13 @@ class ContentIntegrationTest {
     void contentFileMappingIsSourceOfTruth() {
         String f1 = UUID.randomUUID().toString();
         String f2 = UUID.randomUUID().toString();
-        when(files.metadata(anyString(), anyString()))
-                .thenReturn(ApiResponse.success(new FileApiVO(f1, 101L, 11L, "a.png", "image/png", 1L, "FAMILY")));
+        when(files.metadataBatch(anyString(), anyString()))
+                .thenAnswer(inv -> {
+                    Map<String, FileApiVO> m = new HashMap<>();
+                    for (String id : inv.getArgument(1, String.class).split(","))
+                        m.put(id, new FileApiVO(id, 101L, 11L, "a.png", "image/png", 1L, "FAMILY"));
+                    return ApiResponse.success(m);
+                });
 
         var dto =
                 new EntrySaveDTO(
@@ -263,8 +268,13 @@ class ContentIntegrationTest {
     void fileDeletedDetachesReferences() {
         String f1 = UUID.randomUUID().toString();
         String f2 = UUID.randomUUID().toString();
-        when(files.metadata(anyString(), anyString()))
-                .thenReturn(ApiResponse.success(new FileApiVO(f1, 101L, 11L, "a.png", "image/png", 1L, "FAMILY")));
+        when(files.metadataBatch(anyString(), anyString()))
+                .thenAnswer(inv -> {
+                    Map<String, FileApiVO> m = new HashMap<>();
+                    for (String id : inv.getArgument(1, String.class).split(","))
+                        m.put(id, new FileApiVO(id, 101L, 11L, "a.png", "image/png", 1L, "FAMILY"));
+                    return ApiResponse.success(m);
+                });
         var album = entries.create(owner, "unused", "albums",
                 new EntrySaveDTO("全家福", "正文", java.time.LocalDate.now(), false, false, "FAMILY", f1 + "," + f2));
         assertThat(mappingRows("ALBUM", album.id())).containsExactly(f1, f2);

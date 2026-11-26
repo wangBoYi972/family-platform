@@ -60,6 +60,55 @@ class ImSocketTest {
     @MockBean FileFeignClient files;
 
     @Test
+    @DisplayName("ticket() 并发 200 次：本地上限不超 1000+1，其余被 429 拒绝")
+    void ticketConcurrencyBounded() throws Exception {
+        var p = new SessionPrincipal(1, 10, "MEMBER", "test", "family");
+        // 先清空，避免其它用例遗留的 ticket 影响本用例；结束时也清空，避免污染后续握手用例。
+        clearTickets();
+        // 先把本地 tickets 填满到接近上限（每条 30s 有效，测试期间不过期）
+        int toFill = 1000;
+        for (int i = 0; i < toFill; i++) socket.ticket(p);
+
+        int threads = 200;
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(16);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        var done = new java.util.concurrent.CountDownLatch(threads);
+        var ok = new java.util.concurrent.atomic.AtomicInteger();
+        var rejected = new java.util.concurrent.atomic.AtomicInteger();
+        for (int i = 0; i < threads; i++) {
+            pool.submit(() -> {
+                try {
+                    start.await();
+                    socket.ticket(p);
+                    ok.incrementAndGet();
+                } catch (org.springframework.web.server.ResponseStatusException ex) {
+                    rejected.incrementAndGet();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    done.countDown();
+                }
+            });
+        }
+        start.countDown();
+        done.await(20, TimeUnit.SECONDS);
+        pool.shutdownNow();
+
+        assertThat(ok.get() + rejected.get()).isEqualTo(threads);
+        // 上限之前已满：所有并发请求都应在 1000 线被拒（允许 1 个擦边成功）
+        assertThat(ok.get()).isLessThanOrEqualTo(1);
+        assertThat(rejected.get()).isGreaterThanOrEqualTo(threads - 1);
+        assertThat(socket.ticketCount()).isLessThanOrEqualTo(1001);
+        clearTickets();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void clearTickets() {
+        var field = org.springframework.test.util.ReflectionTestUtils.getField(socket, "tickets");
+        ((java.util.Map<String, ?>) field).clear();
+    }
+
+    @Test
     @DisplayName("家庭内连接能收到刷新广播，别的家庭收不到")
     void refreshBroadcastReachesOnlyOwnHousehold() throws Exception {
         var mine = new SessionPrincipal(1, 10, "MEMBER", "test", "family");

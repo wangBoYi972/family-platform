@@ -6,6 +6,7 @@ import com.familyhome.file.vo.*;
 import com.familyhome.security.SessionPrincipal;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 public interface FileService {
     /** 分页 + 关键字查询；不传分页参数时等价于改造前的「取前 500 条」。keyword 匹配文件名或 MIME。 */
@@ -22,6 +23,9 @@ public interface FileService {
     FileVO upload(SessionPrincipal principal, FileUploadDTO input) throws IOException;
 
     FileVO metadata(SessionPrincipal principal, String id);
+
+    /** 批量元数据：ids 逗号分隔，最多 30 个；只返回调用方可读的文件，按 id 建 Map。 */
+    Map<String, FileVO> metadataBatch(SessionPrincipal principal, String ids);
 
     FileDownloadVO download(SessionPrincipal principal, String id);
 

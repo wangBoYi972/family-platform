@@ -41,3 +41,6 @@ springdoc:
     enabled: ${FAMILY_DOCS_ENABLED:false}
   swagger-ui:
     enabled: ${FAMILY_DOCS_ENABLED:false}
+family:
+  auth:
+    jwt-secret: ${FAMILY_JWT_SECRET:}

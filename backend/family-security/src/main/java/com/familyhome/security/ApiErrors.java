@@ -1,6 +1,7 @@
 package com.familyhome.security;
 
 import com.familyhome.common.api.ApiResponse;
+import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -8,8 +9,18 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
+/**
+ * 全站唯一异常出口：所有响应体统一为 {@code ApiResponse{code,msg,data}}，且 HTTP 状态码与 body.code 一致。
+ *
+ * <p>原 family-common 的 GlobalExceptionHandler 与本类同为 @RestControllerAdvice，
+ * 二者都注册了 ResponseStatusException 处理器，Bean 注册顺序不确定时状态码会漂移（尤其 iot）。
+ * 现已让 iot 不再扫描 com.familyhome.common，并把 GlobalExceptionHandler 独有的
+ * MethodArgumentTypeMismatchException / ConstraintViolationException / IllegalStateException
+ * 三类处理能力并入本类，确保移除后不丢功能。
+ */
 @RestControllerAdvice
 public class ApiErrors {
     private static final Logger log = LoggerFactory.getLogger(ApiErrors.class);
@@ -42,13 +53,23 @@ public class ApiErrors {
                 .body(ApiResponse.failure(ex.getStatusCode().value(), ex.getReason()));
     }
 
+    /** 参数/格式类异常统一 400，覆盖原 GlobalExceptionHandler 的 MethodArgumentTypeMismatchException 与 ConstraintViolationException。 */
     @ExceptionHandler({
         MethodArgumentNotValidException.class,
+        MethodArgumentTypeMismatchException.class,
+        ConstraintViolationException.class,
         HttpMessageNotReadableException.class,
         IllegalArgumentException.class
     })
     ResponseEntity<ApiResponse<Void>> invalid(Exception ex) {
         return ResponseEntity.badRequest().body(ApiResponse.failure(400, "输入格式不正确，请检查必填字段与长度"));
+    }
+
+    /** 非法状态 500；内部细节只进日志，不回给客户端。 */
+    @ExceptionHandler(IllegalStateException.class)
+    ResponseEntity<ApiResponse<Void>> state(IllegalStateException ex) {
+        log.error("非法状态", ex);
+        return ResponseEntity.status(500).body(ApiResponse.failure(500, "服务内部错误，请稍后重试"));
     }
 
     /**

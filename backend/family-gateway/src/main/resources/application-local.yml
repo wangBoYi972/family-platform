@@ -55,6 +55,8 @@ family:
   auth:
     jwt-secret: ${FAMILY_JWT_SECRET:local-development-secret-32-characters-min}
   gateway:
+    rate-limit:
+      enabled: false
     # 本地 H5 与网关（8080）不同源，需显式放行；生产由 Nginx 同源代理，保持关闭。
     # 端口约定：5173 管理端 / 5174 家庭端 / 5175 移动端 / 5176 档案端。
     cors:

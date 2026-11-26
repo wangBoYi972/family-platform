@@ -21,6 +21,8 @@ family:
     mock-login-enabled: true
     mock-code: ${FAMILY_AUTH_MOCK_CODE:888888}
     jwt-secret: ${FAMILY_JWT_SECRET:local-development-secret-32-characters-min}
+  internal:
+    token: ${FAMILY_INTERNAL_TOKEN:local-internal-token-for-development}
 springdoc:
   api-docs:
     enabled: true

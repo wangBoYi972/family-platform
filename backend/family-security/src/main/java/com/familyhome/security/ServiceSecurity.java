@@ -11,7 +11,11 @@ import io.jsonwebtoken.security.Keys;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
@@ -26,15 +30,29 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Import({ApiErrors.class, ServiceClients.class})
 public class ServiceSecurity implements WebMvcConfigurer {
     @Value("${family.auth.jwt-secret:}") private String secret;
+    /** 服务间共享令牌；未配置时 /internal/** 一律拒绝（fail-closed）。 */
+    @Value("${family.internal.token:}") private String internalToken;
     @Autowired private ObjectProvider<UserFeignClient> client;
     @Autowired private ObjectProvider<IdentityVerifier> verifier;
     private byte[] key;
     private IdentityVerifier localVerifier;
 
+    /**
+     * 会话校验结果的本地缓存。成功与 401 缓存 30s，503 不缓存（避免用户服务抖动被放大）。
+     * key 是 token 的 SHA-256 前 16 字节，绝不把明文 token 放进 Map 或日志。
+     */
+    private long sessionCacheTtlMs = 30_000L; // 默认 30s；测试可注入缩短
+    private final Map<String, SessionCheck> sessionCache = new ConcurrentHashMap<>();
+    private record SessionCheck(boolean valid, long expireAt) {}
+
     @PostConstruct
     void initialize() {
+        if (secret == null || secret.isBlank())
+            throw new IllegalStateException(
+                    "family.auth.jwt-secret 为空：请设置环境变量 FAMILY_JWT_SECRET（≥32 字节，prod 必填）");
         key = secret.getBytes(StandardCharsets.UTF_8);
-        if (key.length < 32) throw new IllegalStateException("FAMILY_JWT_SECRET 需要至少 32 字节");
+        if (key.length < 32)
+            throw new IllegalStateException("FAMILY_JWT_SECRET 需要至少 32 字节，当前 " + key.length + " 字节");
         localVerifier = verifier.getIfAvailable();
     }
 
@@ -47,6 +65,18 @@ public class ServiceSecurity implements WebMvcConfigurer {
                             public boolean preHandle(
                                     HttpServletRequest request, HttpServletResponse response, Object handler) {
                                 String path = request.getRequestURI();
+                                // 服务间内部入口：用共享令牌，不走用户 JWT，也不做 archive client 限制。
+                                if (path.startsWith("/internal/")) {
+                                    if (internalToken == null || internalToken.isBlank())
+                                        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "服务间令牌未配置");
+                                    String supplied = request.getHeader("X-Internal-Token");
+                                    if (supplied == null
+                                            || !MessageDigest.isEqual(
+                                                    supplied.getBytes(StandardCharsets.UTF_8),
+                                                    internalToken.getBytes(StandardCharsets.UTF_8)))
+                                        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "服务间令牌无效");
+                                    return true;
+                                }
                                 // 登录与开放注册是匿名入口；注册的安全边界由邀请码保证。
                                 if ("POST".equals(request.getMethod())
                                         && Set.of("/api/auth/login", "/api/auth/password-login", "/api/auth/register")
@@ -81,20 +111,8 @@ public class ServiceSecurity implements WebMvcConfigurer {
                                     throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "登录已失效，请重新登录");
                                 }
                                 if (localVerifier != null) localVerifier.verify(principal);
-                                else {
-                                    try {
-                                        if (client.getObject().session(bearer).code() != 0)
-                                            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-                                    } catch (FeignException ex) {
-                                        throw new ResponseStatusException(
-                                                ex.status() == 401 || ex.status() == 403
-                                                        ? HttpStatus.UNAUTHORIZED
-                                                        : HttpStatus.SERVICE_UNAVAILABLE,
-                                                "身份服务验证失败");
-                                    } catch (RuntimeException ex) {
-                                        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "身份服务暂时不可用");
-                                    }
-                                }
+                                else verifyRemoteSession(bearer);
+
                                 if ("archive".equals(principal.client())
                                         && !path.startsWith("/api/auth/")
                                         && !("GET".equals(request.getMethod())
@@ -108,6 +126,59 @@ public class ServiceSecurity implements WebMvcConfigurer {
                                 return true;
                             }
                         })
-                .addPathPatterns("/api/**");
+                .addPathPatterns("/api/**", "/internal/**");
+    }
+
+    /** 远程会话校验：命中本地缓存直接放行；成功/401 缓存 30s，503 不缓存。 */
+    private void verifyRemoteSession(String bearer) {
+        String cacheKey = tokenKey(bearer);
+        long now = System.currentTimeMillis();
+        SessionCheck hit = sessionCache.get(cacheKey);
+        if (hit != null && hit.expireAt() > now) {
+            if (hit.valid()) return;
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "登录已失效，请重新登录");
+        }
+        if (hit != null) sessionCache.remove(cacheKey); // 过期项清理
+
+        boolean valid;
+        try {
+            valid = client.getObject().session(bearer).code() == 0;
+        } catch (FeignException ex) {
+            if (ex.status() == 401 || ex.status() == 403) {
+                sessionCache.put(cacheKey, new SessionCheck(false, now + sessionCacheTtlMs));
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "登录已失效，请重新登录");
+            }
+            sessionCache.remove(cacheKey); // 503 不缓存
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "身份服务验证失败");
+        } catch (RuntimeException ex) {
+            sessionCache.remove(cacheKey); // 503 不缓存
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "身份服务暂时不可用");
+        }
+        if (!valid) {
+            sessionCache.put(cacheKey, new SessionCheck(false, now + sessionCacheTtlMs));
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "登录已失效，请重新登录");
+        }
+        sessionCache.put(cacheKey, new SessionCheck(true, now + sessionCacheTtlMs));
+    }
+
+    /** 主动清理本地会话缓存（供运维/测试用；本轮不接消息事件）。 */
+    public void invalidateSession(String bearer) {
+        if (bearer != null) sessionCache.remove(tokenKey(bearer));
+    }
+
+    /** token -> SHA-256 前 16 字节的十六进制串，避免明文 token 进入 Map/日志。 */
+    private static String tokenKey(String bearer) {
+        final byte[] digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256").digest(bearer.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 不可用", e); // JVM 必备算法，理论不可达
+        }
+        StringBuilder sb = new StringBuilder(32);
+        for (int i = 0; i < 16; i++) {
+            sb.append(Character.forDigit((digest[i] >> 4) & 0xF, 16));
+            sb.append(Character.forDigit(digest[i] & 0xF, 16));
+        }
+        return sb.toString();
     }
 }

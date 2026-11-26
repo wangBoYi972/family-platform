@@ -10,6 +10,7 @@ import com.familyhome.file.mapper.FamilyFileMapper;
 import com.familyhome.file.model.FamilyFile;
 import com.familyhome.file.service.FileService;
 import com.familyhome.file.storage.FileStorage;
+import com.familyhome.file.util.MimeSniffer;
 import com.familyhome.file.vo.*;
 import com.familyhome.security.SessionPrincipal;
 import com.familyhome.messaging.OutboxEventStore;
@@ -30,6 +31,8 @@ public class FileServiceImpl implements FileService {
     private FileStorage storage;
     @Autowired
     private OutboxEventStore outbox;
+    @org.springframework.beans.factory.annotation.Value("${family.file.magic-check.enabled:true}")
+    private boolean magicCheckEnabled = true;
     private static final org.slf4j.Logger log =
             org.slf4j.LoggerFactory.getLogger(FileServiceImpl.class);
     private static final Map<String, String> MIME =
@@ -49,6 +52,18 @@ public class FileServiceImpl implements FileService {
                     Map.entry("wav", "audio/wav"),
                     Map.entry("webm", "video/webm"),
                     Map.entry("mp4", "video/mp4"));
+
+    /**
+     * 魔数 MIME 与扩展名 MIME 是否一致。部分等价类型允许互通：
+     * m4a 魔数判定为 audio/mp4，扩展名表写 audio/mp4；webm 魔数判为 audio/webm，
+     * 扩展名表写 video/webm——这类同容器不同用途的按主类型放行。
+     */
+    private static boolean mimeMatches(String actual, String declared) {
+        if (actual.equals(declared)) return true;
+        return Set.of(actual, declared).equals(Set.of("audio/mp4", "audio/m4a"))
+                || Set.of(actual, declared).equals(Set.of("audio/webm", "video/webm"))
+                || Set.of(actual, declared).equals(Set.of("audio/mpeg", "audio/aac"));
+    }
 
     private LambdaQueryWrapper<FamilyFile> readable(SessionPrincipal p) {
         return new LambdaQueryWrapper<FamilyFile>()
@@ -97,9 +112,17 @@ public class FileServiceImpl implements FileService {
         String ext = name.substring(dotIndex + 1).toLowerCase(Locale.ROOT);
         String mime = MIME.get(ext);
         if (mime == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "不支持该文件类型");
+
+        // 先读 byte[] 再写存储：魔数校验需要 peek 文件头，且 storage.save 只消费一次流。
+        byte[] bytes = file.getBytes();
+        if (magicCheckEnabled) {
+            String actual = MimeSniffer.detect(bytes);
+            if (actual == null || !mimeMatches(actual, mime))
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "文件真实类型与扩展名不符");
+        }
         String id = UUID.randomUUID().toString();
         try {
-            storage.save(id, file.getInputStream(), file.getSize());
+            storage.save(id, new java.io.ByteArrayInputStream(bytes), bytes.length);
         } catch (IOException ex) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "文件保存失败，请稍后重试");
         }
@@ -138,6 +161,28 @@ public class FileServiceImpl implements FileService {
     @Transactional(readOnly = true)
     public FileVO metadata(SessionPrincipal p, String id) {
         return FileConverter.toVO(find(p, id));
+    }
+
+    /** 批量元数据：一次查询取回多个 id，复用 readable() 保证家庭隔离；查不到/无权的不进 Map。 */
+    @Transactional(readOnly = true)
+    public Map<String, FileVO> metadataBatch(SessionPrincipal p, String ids) {
+        if (ids == null || ids.isBlank()) return Map.of();
+        var parts = java.util.Arrays.stream(ids.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .distinct()
+                .toList();
+        if (parts.size() > 30)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "文件数量不能超过 30 个");
+        for (String id : parts)
+            if (!id.matches("[a-f0-9-]{36}"))
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "无效的文件 ID 格式");
+        if (parts.isEmpty()) return Map.of();
+        Map<String, FileVO> result = new HashMap<>();
+        for (FamilyFile f : files.selectList(readable(p).in(FamilyFile::getId, parts))) {
+            result.put(f.getId(), FileConverter.toVO(f));
+        }
+        return result;
     }
 
     @Transactional(readOnly = true)

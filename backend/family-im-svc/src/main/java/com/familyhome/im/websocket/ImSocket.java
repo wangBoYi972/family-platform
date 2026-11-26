@@ -102,28 +102,33 @@ public class ImSocket extends TextWebSocketHandler implements WebSocketConfigure
         return targets.isEmpty() ? null : targets;
     }
 
+    /** 本地 ticket 锁：单实例下把 check+clean+put 串成原子，避免并发突破 1000 上限。 */
+    private final Object ticketLock = new Object();
+
     public String ticket(SessionPrincipal p) {
-        if (ticketStore != null) return ticketStore.issue(p);
+        if (ticketStore != null) return ticketStore.issue(p); // 多实例走 Redis，无本地竞态
 
-        long now = System.currentTimeMillis();
-        // 定时清理过期 ticket，避免每次请求都遍历
-        if (now - lastTicketCleanupTime > TICKET_CLEANUP_INTERVAL_MS) {
-            tickets.entrySet().removeIf(e -> e.getValue().expiry < now);
-            lastTicketCleanupTime = now;
-        }
-
-        if (tickets.size() > 1000) {
-            // 强制清理后再检查
-            tickets.entrySet().removeIf(e -> e.getValue().expiry < now);
-            if (tickets.size() > 1000) {
-                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
-                    "系统繁忙，请稍后再试");
+        synchronized (ticketLock) {
+            long now = System.currentTimeMillis();
+            // 定时清理过期 ticket，避免每次请求都遍历
+            if (now - lastTicketCleanupTime > TICKET_CLEANUP_INTERVAL_MS) {
+                tickets.entrySet().removeIf(e -> e.getValue().expiry < now);
+                lastTicketCleanupTime = now;
             }
-        }
 
-        String id = UUID.randomUUID().toString();
-        tickets.put(id, new Ticket(p, now + 30000));
-        return id;
+            if (tickets.size() > 1000) {
+                // 强制清理后再检查
+                tickets.entrySet().removeIf(e -> e.getValue().expiry < now);
+                if (tickets.size() > 1000) {
+                    throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                        "系统繁忙，请稍后再试");
+                }
+            }
+
+            String id = UUID.randomUUID().toString();
+            tickets.put(id, new Ticket(p, now + 30000));
+            return id;
+        }
     }
 
     @Override
@@ -166,6 +171,11 @@ public class ImSocket extends TextWebSocketHandler implements WebSocketConfigure
     /** 当前本机登记的连接数：测试用来等握手完成（连接登记是异步的），生产无调用。 */
     public int sessionCount() {
         return sessions.size();
+    }
+
+    /** 当前本地 ticket 数：测试用来验证并发上限，生产无调用。 */
+    public int ticketCount() {
+        return tickets.size();
     }
 
     @Override

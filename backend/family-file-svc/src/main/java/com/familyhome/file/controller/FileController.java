@@ -5,6 +5,7 @@ import com.familyhome.common.api.ApiResponse;
 import com.familyhome.common.api.PageQuery;
 import com.familyhome.file.dto.FileUploadDTO;
 import com.familyhome.file.service.FileService;
+import com.familyhome.file.vo.FileMetadataBatchVO;
 import com.familyhome.file.vo.FileVO;
 import com.familyhome.security.SessionPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
@@ -44,6 +45,14 @@ public class FileController {
     @GetMapping("/{id}/metadata")
     public ApiResponse<FileVO> metadata(HttpServletRequest r, @PathVariable String id) {
         return ApiResponse.success(service.metadata(SessionPrincipal.from(r), id));
+    }
+
+    /** 批量元数据：ids 逗号分隔，最多 30 个；查不到/无权的文件不进 Map。 */
+    @GetMapping("/metadata/batch")
+    public ApiResponse<FileMetadataBatchVO> metadataBatch(
+            HttpServletRequest r, @RequestParam String ids) {
+        return ApiResponse.success(
+                new FileMetadataBatchVO(service.metadataBatch(SessionPrincipal.from(r), ids)));
     }
 
     @GetMapping("/{id}/download")

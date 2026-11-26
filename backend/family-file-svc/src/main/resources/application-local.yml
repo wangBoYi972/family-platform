@@ -24,6 +24,10 @@ family:
     file-url: http://127.0.0.1:8087
   auth:
     jwt-secret: ${FAMILY_JWT_SECRET:local-development-secret-32-characters-min}
+  file:
+    # 本地默认关闭魔数校验，避免历史测试用纯文本假文件被拒；prod 由 base yml 默认开启。
+    magic-check:
+      enabled: false
 springdoc:
   api-docs:
     enabled: true

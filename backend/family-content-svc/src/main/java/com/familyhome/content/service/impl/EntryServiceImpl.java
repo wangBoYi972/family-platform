@@ -87,9 +87,17 @@ public class EntryServiceImpl implements EntryService {
         if (i.fileIds() != null && !i.fileIds().isBlank()) {
             var ids = i.fileIds().split(",");
             if (ids.length > 30) throw new IllegalArgumentException("文件数量不能超过 30 个");
+            // 先做纯本地校验，再一次批量取回元数据，避免 N+1 次 Feign 调用。
+            for (String id : ids)
+                if (!id.matches("[a-f0-9-]{36}"))
+                    throw new IllegalArgumentException("无效的文件 ID 格式");
+            var metas = files.metadataBatch(bearer, String.join(",", ids)).data();
+            if (metas == null) metas = Map.of();
             for (String id : ids) {
-                if (!id.matches("[a-f0-9-]{36}")) throw new IllegalArgumentException("无效的文件 ID 格式");
-                var file = files.metadata(bearer, id).data();
+                var file = metas.get(id);
+                // 服务端已按 readable() 过滤：查不到即不存在或无权访问。
+                if (file == null)
+                    throw new ResponseStatusException(HttpStatus.NOT_FOUND, "文件不存在或无权访问");
                 if (!"PRIVATE".equals(i.visibility()) && !"FAMILY".equals(file.visibility()))
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "共享内容只能引用共享文件");
                 if (kind.equals("albums") && !file.mime().startsWith("image/"))

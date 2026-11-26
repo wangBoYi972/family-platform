@@ -17,6 +17,18 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
     @Autowired
     private GatewayAuthProperties properties;
 
+    private SecretKey cachedKey;
+
+    /** 启动期校验密钥，避免 <32 字节在运行期被 catch 成 401 掩盖配置问题。 */
+    @jakarta.annotation.PostConstruct
+    void validateKey() {
+        String secret = properties.getJwtSecret();
+        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32)
+            throw new IllegalStateException(
+                    "family.auth.jwt-secret 未配置或不足 32 字节（gateway），请设置 FAMILY_JWT_SECRET");
+        cachedKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+    }
+
     public Mono<Void> filter(
             ServerWebExchange exchange,
             org.springframework.cloud.gateway.filter.GatewayFilterChain chain) {
@@ -43,9 +55,7 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
     }
 
     private SecretKey signingKey() {
-        byte[] key = properties.getJwtSecret().getBytes(StandardCharsets.UTF_8);
-        if (key.length < 32) throw new IllegalArgumentException("JWT 密钥未配置或长度不足");
-        return Keys.hmacShaKeyFor(key);
+        return cachedKey;
     }
 
     private Mono<Void> unauthorized(ServerWebExchange e) {

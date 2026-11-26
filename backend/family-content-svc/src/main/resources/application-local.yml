@@ -22,6 +22,8 @@ family:
     file-url: http://127.0.0.1:8087
   auth:
     jwt-secret: ${FAMILY_JWT_SECRET:local-development-secret-32-characters-min}
+  internal:
+    token: ${FAMILY_INTERNAL_TOKEN:local-internal-token-for-development}
 springdoc:
   api-docs:
     enabled: true

@@ -57,6 +57,8 @@ public class CallServiceImpl implements CallService {
     @Autowired
     private LiveKitProperties liveKit;
     @Autowired
+    private com.familyhome.media.service.LiveKitRoomAdmin liveKitRoomAdmin;
+    @Autowired
     private ObjectProvider<UserFeignClient> userClient;
 
     /**
@@ -227,10 +229,14 @@ public class CallServiceImpl implements CallService {
     @Transactional
     public void end(SessionPrincipal principal, String callId) {
         CallSession call = requireCall(principal.householdId(), callId);
+        // 已结束：幂等返回，不重复删房
         if (Calls.STATUS_ENDED.equals(call.getStatus())) return;
         if (!principal.admin() && !Objects.equals(call.getCallerId(), principal.userId()))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "只有发起者可以结束整通通话");
         close(call, Calls.REASON_HANGUP);
+        // SFU 房间在事务提交后再删：失败不影响挂断响应（LiveKitRoomAdmin 内部吞错记 WARN）。
+        // end() 天然幂等 + 仅发起者/admin 可操作，避免了多客户端各自删房的竞态。
+        afterCommit(() -> liveKitRoomAdmin.deleteRoom(callId));
     }
 
     @Override

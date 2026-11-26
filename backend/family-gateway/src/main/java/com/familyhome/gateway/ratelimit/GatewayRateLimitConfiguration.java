@@ -59,6 +59,9 @@ public class GatewayRateLimitConfiguration {
     @Autowired
     private GatewayAuthProperties authProperties;
 
+    @Autowired
+    private ClientIpResolver clientIpResolver;
+
     @Bean
     public TokenBucketRateLimiter tokenBucketRateLimiter(
             ReactiveStringRedisTemplate redisTemplate,
@@ -91,10 +94,14 @@ public class GatewayRateLimitConfiguration {
                     // 令牌解析失败交由鉴权过滤器返回 401，这里退回 IP 键。
                 }
             }
-            String ip =
+            String remote =
                     exchange.getRequest().getRemoteAddress() != null
                             ? exchange.getRequest().getRemoteAddress().getAddress().getHostAddress()
                             : "unknown";
+            String ip = clientIpResolver.resolve(
+                    remote,
+                    exchange.getRequest().getHeaders().getFirst("X-Forwarded-For"),
+                    exchange.getRequest().getHeaders().getFirst("X-Real-IP"));
             return Mono.just("ip:" + ip);
         };
     }

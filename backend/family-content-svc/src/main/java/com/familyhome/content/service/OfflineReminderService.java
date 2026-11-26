@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
@@ -44,6 +45,9 @@ public class OfflineReminderService {
     @Autowired private ObjectMapper objectMapper;
 
     private static final String WX_NOTIFY_URL = "http://family-user-svc/internal/wx/notify";
+
+    /** 服务间共享令牌；未配置时跳过发送并告警，不把定时任务打成 500。 */
+    @Value("${family.internal.token:}") private String internalToken;
 
     /**
      * 每天早8点扫描到期任务和纪念日，给离线成员发送提醒。
@@ -120,8 +124,18 @@ public class OfflineReminderService {
         return sent;
     }
 
+    /** 内部接口必须携带共享令牌；未配置则跳过（记录一次告警），避免整批定时任务报错。 */
+    private boolean internalTokenReady() {
+        if (internalToken == null || internalToken.isBlank()) {
+            log.warn("family.internal.token 未配置，跳过微信订阅消息内部通知");
+            return false;
+        }
+        return true;
+    }
+
     /** 发送任务提醒 */
     private String sendTaskNotify(FamilyTask task) {
+        if (!internalTokenReady()) return "skipped";
         try {
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("title", task.getTitle());
@@ -137,6 +151,7 @@ public class OfflineReminderService {
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("X-Internal-Token", internalToken);
             HttpEntity<String> entity = new HttpEntity<>(json, headers);
 
             String response = restTemplate.postForObject(WX_NOTIFY_URL, entity, String.class);
@@ -153,6 +168,7 @@ public class OfflineReminderService {
 
     /** 发送纪念日提醒 */
     private String sendAnniversaryNotify(Long userId, CalendarEntry anniversary) {
+        if (!internalTokenReady()) return "skipped";
         try {
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("title", anniversary.getTitle());
@@ -168,6 +184,7 @@ public class OfflineReminderService {
 
             HttpHeaders headers = new HttpHeaders();
             headers.setContentType(MediaType.APPLICATION_JSON);
+            headers.set("X-Internal-Token", internalToken);
             HttpEntity<String> entity = new HttpEntity<>(json, headers);
 
             String response = restTemplate.postForObject(WX_NOTIFY_URL, entity, String.class);

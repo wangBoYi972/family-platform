@@ -62,6 +62,15 @@ class UserIntegrationTest {
     }
 
     @Test
+    @DisplayName("me() 遇到不存在的用户/家庭返回 404，不再 NPE 500")
+    void meMissingUserReturnsNotFound() {
+        var phantom = new com.familyhome.security.SessionPrincipal(999999L, 999999L, "MEMBER", "test", "family");
+        assertThatThrownBy(() -> members.me(phantom))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("404");
+    }
+
+    @Test
     @DisplayName("登录、真实会话查询、注销后立即拒绝访问")
     void loginAndRevoke() throws Exception {
         String token = token("19900000001");

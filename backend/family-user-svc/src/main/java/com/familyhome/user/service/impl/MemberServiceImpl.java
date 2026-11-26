@@ -44,6 +44,8 @@ public class MemberServiceImpl implements MemberService {
     public ProfileVO me(SessionPrincipal p) {
         var u = users.selectById(p.userId());
         var h = households.selectById(p.householdId());
+        if (u == null || h == null)
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "用户资料不存在");
         return new ProfileVO(u.getId(), u.getDisplayName(), h.getName(), p.role(), p.householdId());
     }
 
