@@ -383,7 +383,7 @@ async function changePassword() {
     </view>
     <TaskPanel v-else-if="tab === '任务'" ref="taskPanel" @session-ended="clearSession"/>
     <LedgerPanel v-else-if="tab === '账本'" ref="ledgerPanel" @session-ended="clearSession"/>
-    <ChatPanel v-else-if="tab === '聊天'" ref="chatPanel" :peer-id="chatPeer" :poll-ms="socketOpen ? 20000 : 4000" :live="socketOpen" @session-ended="clearSession" @unread-change="unread = $event" @call="openCallWith" @call-history="openCallHistory"/>
+    <ChatPanel v-else-if="tab === '聊天'" ref="chatPanel" :peer-id="chatPeer" :poll-ms="socketOpen ? 20000 : 4000" :live="socketOpen" @session-ended="clearSession" @unread-change="unread = $event" @call="openCallWith" @call-history="openCallHistory" @peer-consumed="chatPeer = null"/>
     <IotPanel v-else-if="tab === '家居'" ref="iotPanel" @session-ended="clearSession"/>
     <view v-else-if="tab === '家庭圈'">
       <view class="subnav"><button v-for="item in circleTabs" :key="item" :class="{active:circleTab===item}" @click="circleTab=item">{{ circleLabels[item] }}</button></view>

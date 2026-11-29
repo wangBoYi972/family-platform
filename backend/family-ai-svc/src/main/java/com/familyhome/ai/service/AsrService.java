@@ -4,6 +4,7 @@ import com.familyhome.ai.config.AiConfigStore;
 import com.familyhome.ai.config.AiProperties;
 import com.familyhome.ai.dto.TranscribeRequest;
 import com.familyhome.ai.dto.TranscribeVO;
+import com.familyhome.ai.metrics.AiMetrics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -44,15 +45,22 @@ public class AsrService {
 
     private final AiProperties properties;
     private final AiConfigStore config;
+    private final AiMetrics metrics;
     private final ObjectMapper json;
     private final HttpClient http =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
-    @Autowired
+    /** 兼容历史调用点（单测与旧装配）。 */
     public AsrService(AiProperties properties, AiConfigStore config, ObjectMapper json) {
+        this(properties, config, json, null);
+    }
+
+    @Autowired
+    public AsrService(AiProperties properties, AiConfigStore config, ObjectMapper json, AiMetrics metrics) {
         this.properties = properties;
         this.config = config;
         this.json = json;
+        this.metrics = metrics;
     }
 
     public TranscribeVO transcribe(TranscribeRequest input, String bearer) {
@@ -104,6 +112,8 @@ public class AsrService {
             HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() != 200) {
                 log.warn("转写失败 status={} body={}", response.statusCode(), brief(response.body()));
+                if (metrics != null)
+                    metrics.recordModelCall(outcome(response.statusCode()), "asr", properties.asrModel());
                 // 401/403 是密钥问题：重试一万次也不会好，必须让运维看到「去改配置」，
                 // 而不是被 502+「请稍后重试」误导成网关抖动。
                 if (response.statusCode() == 401 || response.statusCode() == 403) {
@@ -115,14 +125,27 @@ public class AsrService {
                         HttpStatus.BAD_GATEWAY,
                         "语音转写服务返回 " + response.statusCode() + "，请稍后重试");
             }
+            if (metrics != null) metrics.recordModelCall("success", "asr", properties.asrModel());
             return json.readTree(response.body());
         } catch (IOException e) {
+            if (metrics != null) metrics.recordModelCall("timeout", "asr", properties.asrModel());
             log.error("转写请求失败", e);
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "语音转写服务连接失败");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "语音转写被中断");
         }
+    }
+
+    /** 与 AiService 同一套 outcome 枚举，保证 scenario=asr 也能进同一组指标。 */
+    private static String outcome(int status) {
+        return switch (status) {
+            case 401, 403 -> "credential_invalid";
+            case 404 -> "not_found";
+            case 400 -> "bad_request";
+            case 429 -> "rate_limited";
+            default -> status >= 500 ? "server_error" : "http_" + status;
+        };
     }
 
     /** 用调用方自己的令牌下载：AI 能看到的内容不会超过这个用户自己能看到的范围。 */

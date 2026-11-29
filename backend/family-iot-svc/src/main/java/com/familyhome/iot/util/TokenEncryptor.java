@@ -19,11 +19,24 @@ public class TokenEncryptor {
   private final byte[] key;
 
   public TokenEncryptor(String encryptionKey) {
-    // 使用提供的密钥，转换为 128 位
-    byte[] decodedKey = Base64.getDecoder().decode(encryptionKey);
-    // 如果密钥长度不足，补充；如果超过，截断
+    // fail-closed：密钥缺失或过短时直接启动失败，避免退化成全零密钥又"看起来正常"
+    if (encryptionKey == null || encryptionKey.isBlank()) {
+      throw new IllegalStateException(
+          "family.iot.encryption-key 未配置：请设置 FAMILY_IOT_ENCRYPTION_KEY（16/32 字节随机密钥的 Base64）");
+    }
+    byte[] decodedKey;
+    try {
+      decodedKey = Base64.getDecoder().decode(encryptionKey);
+    } catch (IllegalArgumentException ex) {
+      throw new IllegalStateException("family.iot.encryption-key 不是合法的 Base64", ex);
+    }
+    if (decodedKey.length < 16) {
+      throw new IllegalStateException(
+          "family.iot.encryption-key 解码后至少需要 16 字节，当前只有 " + decodedKey.length + " 字节");
+    }
+    // 保持历史兼容：AES-128 取前 16 字节（此前入库的令牌仍可解密）
     this.key = new byte[16];
-    System.arraycopy(decodedKey, 0, this.key, 0, Math.min(16, decodedKey.length));
+    System.arraycopy(decodedKey, 0, this.key, 0, 16);
   }
 
   /**

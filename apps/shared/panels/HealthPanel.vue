@@ -55,20 +55,27 @@ async function load() {
   today.value = familyToday();
   loading.value = true;
   error.value = "";
+  // 四个接口彼此独立：任一 503/401 只影响对应区块，不能让已成功的用药/复诊数据整页消失。
+  // 用 allSettled 风格的包装，逐项落地；任一 401 统一触发登出。
   const [planResult, doseResult, visitResult, sessionResult] = await Promise.all([
-    request("/archives/medications").then(value => ({ value })).catch(e => ({ e })),
-    request("/archives/medications/today").then(value => ({ value })).catch(e => ({ e })),
-    request("/archives/follow-ups/upcoming?days=30").then(value => ({ value })).catch(e => ({ e })),
-    request("/auth/session").then(value => ({ value })).catch(e => ({ e }))
+    request("/archives/medications").then(value => ({ ok: true, value })).catch(e => ({ ok: false, e })),
+    request("/archives/medications/today").then(value => ({ ok: true, value })).catch(e => ({ ok: false, e })),
+    request("/archives/follow-ups/upcoming?days=30").then(value => ({ ok: true, value })).catch(e => ({ ok: false, e })),
+    request("/auth/session").then(value => ({ ok: true, value })).catch(e => ({ ok: false, e }))
   ]);
-  if (planResult.e || doseResult.e || visitResult.e || sessionResult.e) {
-    error.value = (planResult.e || doseResult.e || visitResult.e || sessionResult.e).message || "加载失败";
-    if (planResult.e) report(planResult.e);
-  } else {
-    plans.value = planResult.value;
-    dosesFromServer.value = doseResult.value;
-    visits.value = visitResult.value;
-    session.value = sessionResult.value;
+  if (planResult.ok) plans.value = planResult.value;
+  if (doseResult.ok) dosesFromServer.value = doseResult.value;
+  if (visitResult.ok) visits.value = visitResult.value;
+  if (sessionResult.ok) session.value = sessionResult.value;
+
+  const failures = [planResult, doseResult, visitResult, sessionResult].filter(r => !r.ok);
+  // 登录过期优先级最高：任何一个接口报 401 都要退出登录，而不是只显示文案
+  const unauthorized = failures.find(r => r.e?.status === 401);
+  if (unauthorized) {
+    report(unauthorized.e);
+  } else if (failures.length) {
+    error.value = failures[0].e.message || "部分数据加载失败";
+    report(failures[0].e);
   }
   loading.value = false;
 }

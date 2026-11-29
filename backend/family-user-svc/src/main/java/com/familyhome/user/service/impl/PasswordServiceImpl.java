@@ -55,7 +55,7 @@ public class PasswordServiceImpl implements PasswordService {
         if (target == null || target.getHouseholdId() != principal.householdId())
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "成员不存在");
         target = whitelist.lockByPhone(target.getPhone());
-        if (!Boolean.TRUE.equals(target.getEnabled()))
+        if (target == null || !Boolean.TRUE.equals(target.getEnabled()))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "停用成员不能设置密码");
         save(target.getPhone(), password);
     }
@@ -64,6 +64,8 @@ public class PasswordServiceImpl implements PasswordService {
     @Transactional(noRollbackFor = InvalidCredentialsException.class)
     public void change(SessionPrincipal principal, PasswordChangeDTO request) {
         var user = users.selectById(principal.userId());
+        if (user == null)
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "登录用户不存在，请重新登录");
         whitelist.lockByPhone(user.getPhone());
         passwordVerifier.verify(user.getPhone(), request.currentPassword(), true);
         if (request.currentPassword().equals(request.newPassword()))

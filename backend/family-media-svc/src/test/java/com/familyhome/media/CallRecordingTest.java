@@ -3,6 +3,7 @@ package com.familyhome.media;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.familyhome.common.api.PageQuery;
 import com.familyhome.media.dto.CallStartDTO;
 import com.familyhome.media.dto.RecordingSubmitDTO;
 import com.familyhome.media.service.CallRecordingService;
@@ -121,6 +122,21 @@ class CallRecordingTest {
                 .isInstanceOf(ResponseStatusException.class)
                 .extracting(e -> ((ResponseStatusException) e).getStatusCode())
                 .isEqualTo(HttpStatus.FORBIDDEN);
+    }
+
+    @Test
+    @DisplayName("纪要列表只返回本人参与过的通话；无关成员看不到，管理员可查看全部")
+    void listIsParticipantScoped() {
+        CallVO call = activeCall();
+        CallRecordingVO created = recordings.submit(caller, null, call.id(), submission(true));
+        PageQuery page = PageQuery.of(1, 20);
+
+        assertThat(recordings.list(caller, page)).extracting(CallRecordingVO::id).contains(created.id());
+        assertThat(recordings.list(callee, page)).extracting(CallRecordingVO::id).contains(created.id());
+        // outsider 同家庭但没参与通话：不能通过列表看到标题/时长/发起人等元数据
+        assertThat(recordings.list(outsider, page)).extracting(CallRecordingVO::id).doesNotContain(created.id());
+        // 管理员保留全量查看权（与 detail/retry 的 requireReadable 一致）
+        assertThat(recordings.list(admin, page)).extracting(CallRecordingVO::id).contains(created.id());
     }
 
     @Test

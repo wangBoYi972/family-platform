@@ -28,7 +28,7 @@ public class InviteCodeGenerator {
     /** 归一化用户输入：去空白、转大写，容忍用户少输连字符。 */
     public String normalize(String raw) {
         if (raw == null) return "";
-        return raw.trim().toUpperCase().replaceAll("[^A-Z0-9]", "");
+        return raw.trim().toUpperCase(java.util.Locale.ROOT).replaceAll("[^A-Z0-9]", "");
     }
 
     public String hash(String normalized) {

@@ -45,6 +45,10 @@ public class IotHubServiceImpl implements IotHubService {
   @org.springframework.context.annotation.Lazy
   private com.familyhome.iot.service.IotWebSocketService wsService;
 
+  /** 复用 Spring 管理的线程池；缺省时降级为不建连（由 5 秒轮询兜底），绝不每次绑定 new Thread。 */
+  @Autowired(required = false)
+  private org.springframework.core.task.TaskExecutor taskExecutor;
+
   /**
    * 自托管 / 平台与中枢同网部署时预置的凭据（由部署环境注入，不经过 UI）。
    * 公网 SaaS 场景下中枢由家庭侧网关主动注册，不使用这两个值。
@@ -152,17 +156,15 @@ public class IotHubServiceImpl implements IotHubService {
     }
 
     // 绑定成功后尝试建立实时连接（演示中枢跳过；失败不影响绑定结果）
-    if (!demo) {
+    if (!demo && taskExecutor != null) {
       final Long hid = householdId;
-      Thread t = new Thread(() -> {
+      taskExecutor.execute(() -> {
         try {
           wsService.connect(hid);
         } catch (Exception e) {
           log.warn("家庭 {} 绑定后实时连接未建立（可依赖轮询兜底）: {}", hid, e.getMessage());
         }
-      }, "iot-ws-connect-" + hid);
-      t.setDaemon(true);
-      t.start();
+      });
     }
 
     return getHub(householdId);

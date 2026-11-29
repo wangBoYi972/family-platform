@@ -37,6 +37,14 @@ export function createUniClient({ uni, baseUrl, storageKey = "family_access_toke
     return payload.data;
   }
 
+  /** 构造带 HTTP 状态码的错误：调用方据此判断 401 并退出登录。 */
+  function httpError(status, message) {
+    const error = new Error(message || "请求失败");
+    error.status = status;
+    if (status === 401) uni.removeStorageSync(storageKey);
+    return error;
+  }
+
   /** 带鉴权头的文件上传（字段名 file，对应后端 FileUploadDTO 契约）。 */
   function upload(path, filePath, formData = {}) {
     return new Promise((resolve, reject) => {
@@ -50,9 +58,9 @@ export function createUniClient({ uni, baseUrl, storageKey = "family_access_toke
           try {
             const payload = JSON.parse(res.data);
             if (res.statusCode >= 200 && res.statusCode < 300 && payload?.code === 0) resolve(payload.data);
-            else reject(new Error(payload?.msg || "上传失败"));
+            else reject(httpError(res.statusCode, payload?.msg || "上传失败"));
           } catch {
-            reject(new Error("上传响应异常"));
+            reject(httpError(res.statusCode, "上传响应异常"));
           }
         },
         fail: err => reject(new Error(err.errMsg || "上传失败"))
@@ -87,7 +95,10 @@ export function createUniClient({ uni, baseUrl, storageKey = "family_access_toke
           payload = null;
         }
         if (response.ok && payload?.code === 0) return payload.data;
-        throw new Error(payload?.msg || (response.status === 401 ? "登录已过期" : "上传失败"));
+        throw httpError(
+          response.status,
+          payload?.msg || (response.status === 401 ? "登录已过期" : "上传失败")
+        );
       })
       .catch(error => {
         if (error instanceof Error && error.message && !/Failed to fetch|Load failed|NetworkError/i.test(error.message))
@@ -104,7 +115,7 @@ export function createUniClient({ uni, baseUrl, storageKey = "family_access_toke
         header: { Authorization: "Bearer " + token() },
         success: res => {
           if (res.statusCode === 200) resolve(res.tempFilePath);
-          else reject(new Error("图片加载失败"));
+          else reject(httpError(res.statusCode, res.statusCode === 401 ? "登录已过期" : "图片加载失败"));
         },
         fail: err => reject(new Error(err.errMsg || "图片加载失败"))
       });

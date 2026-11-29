@@ -117,20 +117,23 @@ onBeforeUnmount(() => clearTimeout(minutesTimer));
 
 /** 点列表项先看列表里已有的完整快照，再向详情接口取一次最新状态；刷新失败也能看到内容。 */
 async function openDetail(call) {
+  const id = call.id; // 锁定本次详情，防止快速点两条时旧响应覆盖新选中
   selected.value = call;
   detailNote.value = "";
   detailPending.value = true;
   resetMinutes();
   try {
-    const fresh = await request("/media/calls/" + call.id);
+    const fresh = await request("/media/calls/" + id);
+    if (selected.value?.id !== id) return; // 已切到别的记录，丢弃本次结果
     if (fresh) selected.value = fresh;
   } catch (e) {
+    if (selected.value?.id !== id) return;
     detailNote.value = e?.status === 401 ? "登录已过期，请重新进入" : "详情刷新失败，显示列表中的记录";
     if (e?.status === 401) emit("session-ended");
   } finally {
-    detailPending.value = false;
+    if (selected.value?.id === id) detailPending.value = false;
   }
-  loadMinutes(call.id);
+  loadMinutes(id);
 }
 
 function resetMinutes() {
@@ -155,6 +158,8 @@ async function loadMinutes(callId) {
   minutesLoading.value = true;
   try {
     const found = await request("/media/calls/" + callId + "/recording");
+    // 切换记录后旧轮询/旧请求才返回：不能覆盖新记录的纪要
+    if (selected.value?.id !== callId) return;
     minutes.value = found || null;
     minutesError.value = "";
     const pending = found && ["UPLOADED", "TRANSCRIBING"].includes(found.status);
@@ -164,12 +169,13 @@ async function loadMinutes(callId) {
       minutesTimer = setTimeout(() => loadMinutes(callId), 4000);
     }
   } catch (e) {
+    if (selected.value?.id !== callId) return;
     minutesError.value = e?.status === 401
       ? "登录已过期，请重新进入"
       : e?.message || "纪要读取失败";
     if (e?.status === 401) emit("session-ended");
   } finally {
-    minutesLoading.value = false;
+    if (selected.value?.id === callId) minutesLoading.value = false;
   }
 }
 

@@ -270,7 +270,7 @@ async function changePassword() {
         <AlbumTimeline v-else ref="timelinePanel" @session-ended="clearSession" />
       </view>
 
-      <ChatPanel v-else-if="tab === '消息'" ref="chatPanel" :peer-id="chatPeer" :poll-ms="socketOpen ? 20000 : 4000" :live="socketOpen" @session-ended="clearSession" @unread-change="unread = $event" @call="openCallWith" @call-history="openCallHistory" />
+      <ChatPanel v-else-if="tab === '消息'" ref="chatPanel" :peer-id="chatPeer" :poll-ms="socketOpen ? 20000 : 4000" :live="socketOpen" @session-ended="clearSession" @unread-change="unread = $event" @call="openCallWith" @call-history="openCallHistory" @peer-consumed="chatPeer = null" />
 
       <IotPanel v-else-if="tab === '家居'" ref="iotPanel" @session-ended="clearSession" />
 

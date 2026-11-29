@@ -122,11 +122,17 @@ public class CallRecordingServiceImpl implements CallRecordingService {
 
     @Override
     public List<CallRecordingVO> list(SessionPrincipal principal, PageQuery page) {
+        LambdaQueryWrapper<CallRecording> query = new LambdaQueryWrapper<CallRecording>()
+                .eq(CallRecording::getHouseholdId, principal.householdId());
+        // 与 detail/retry 的 requireReadable 保持一致：普通成员只能看到自己参与过的通话纪要。
+        // 否则一个 GET 就能拿到全家纪要的标题、时长、状态与发起人，属家庭内隐私泄露。
+        if (!principal.admin()) {
+            query.inSql(CallRecording::getCallId,
+                    "SELECT call_id FROM call_participant WHERE user_id = "
+                            + principal.userId() + " AND joined_at IS NOT NULL");
+        }
         List<CallRecording> rows = recordings.selectList(
-                new LambdaQueryWrapper<CallRecording>()
-                        .eq(CallRecording::getHouseholdId, principal.householdId())
-                        .orderByDesc(CallRecording::getCreatedAt)
-                        .last(page.limitClause()));
+                query.orderByDesc(CallRecording::getCreatedAt).last(page.limitClause()));
         return rows.stream().map(row -> toVO(row, null, false)).toList();
     }
 

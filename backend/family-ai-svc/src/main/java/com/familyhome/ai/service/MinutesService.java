@@ -4,6 +4,7 @@ import com.familyhome.ai.config.AiConfigStore;
 import com.familyhome.ai.config.AiProperties;
 import com.familyhome.ai.dto.MinutesRequest;
 import com.familyhome.ai.dto.MinutesVO;
+import com.familyhome.ai.metrics.AiMetrics;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -43,16 +44,24 @@ public class MinutesService {
     private final AiProperties properties;
     private final AiConfigStore config;
     private final ModelSelector models;
+    private final AiMetrics metrics;
     private final ObjectMapper json;
     private final HttpClient http =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
-    @Autowired
+    /** 兼容历史调用点（单测与旧装配）。 */
     public MinutesService(AiProperties properties, AiConfigStore config, ModelSelector models, ObjectMapper json) {
+        this(properties, config, models, json, null);
+    }
+
+    @Autowired
+    public MinutesService(AiProperties properties, AiConfigStore config, ModelSelector models,
+                          ObjectMapper json, AiMetrics metrics) {
         this.properties = properties;
         this.config = config;
         this.models = models;
         this.json = json;
+        this.metrics = metrics;
     }
 
     public MinutesVO generate(MinutesRequest input) {
@@ -93,11 +102,13 @@ public class MinutesService {
                         http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 if (attempt.statusCode() == 200) {
                     models.markSuccess(model);
+                    if (metrics != null) metrics.recordModelCall("success", "minutes", model);
                     response = attempt;
                     usedModel = model;
                     break;
                 }
                 String code = UpstreamError.code(json, attempt.body());
+                if (metrics != null) metrics.recordModelCall(outcome(attempt.statusCode()), "minutes", model);
                 log.warn("生成纪要的模型 {} 失败 status={} code={} body={}",
                         model, attempt.statusCode(), code, UpstreamError.brief(attempt.body()));
                 failures.add(model + " " + attempt.statusCode() + (code.isBlank() ? "" : " " + code));
@@ -111,6 +122,8 @@ public class MinutesService {
                         || attempt.statusCode() == 429 || attempt.statusCode() >= 500)) break;
             }
             if (response == null) {
+                if (metrics != null)
+                    metrics.recordExhausted(credential ? "credential" : "upstream", "minutes");
                 throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, credential
                         ? "AI 模型密钥无效或已过期，请在管理端「AI 设置」中更新密钥"
                         : "生成纪要失败：候选模型均不可用（" + String.join("；", failures) + "）");
@@ -127,6 +140,18 @@ public class MinutesService {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "生成纪要被中断");
         }
+    }
+
+    /** 与 AiService 同一套 outcome 枚举，保证 scenario=minutes 也能进同一组指标。 */
+    private static String outcome(int status) {
+        return switch (status) {
+            case 401 -> "credential_invalid";
+            case 403 -> "forbidden";
+            case 404 -> "not_found";
+            case 400 -> "bad_request";
+            case 429 -> "rate_limited";
+            default -> status >= 500 ? "server_error" : "http_" + status;
+        };
     }
 
     private String systemPrompt() {

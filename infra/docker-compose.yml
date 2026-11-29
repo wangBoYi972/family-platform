@@ -1,14 +1,20 @@
 services:
   nacos:
+    restart: unless-stopped
     image: nacos/nacos-server:v2.4.2
     environment:
       MODE: standalone
       NACOS_AUTH_ENABLE: "true"
       NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN:?请在 .env 中配置 Nacos 鉴权令牌}
+      NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY:-serverIdentity}
+      NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE:-familyNacosSecret}
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
     ports:
       - "8848:8848"
 
   mysql:
+    restart: unless-stopped
     image: mysql:8.4
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 .env 中配置数据库 root 密码}
@@ -26,6 +32,12 @@ services:
       retries: 10
 
   redis:
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
     image: redis:7.4-alpine
     ports:
       - "6379:6379"
@@ -33,6 +45,12 @@ services:
       - redis-data:/data
 
   rabbitmq:
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
     image: rabbitmq:3.13-management-alpine
     environment:
       RABBITMQ_DEFAULT_USER: family
@@ -44,32 +62,45 @@ services:
       - rabbitmq-data:/var/lib/rabbitmq
 
   family-gateway:
+    restart: unless-stopped
     build:
       context: ..
       dockerfile: backend/family-gateway/Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
       FAMILY_JWT_SECRET: ${FAMILY_JWT_SECRET:?请在 .env 中配置 JWT 密钥}
       FAMILY_RATE_LIMIT_ENABLED: ${FAMILY_RATE_LIMIT_ENABLED:-true}
       REDIS_HOST: redis
       FAMILY_RATE_LIMIT_REPLENISH: ${FAMILY_RATE_LIMIT_REPLENISH:-20}
       FAMILY_RATE_LIMIT_BURST: ${FAMILY_RATE_LIMIT_BURST:-40}
+      # CORS：默认关闭；H5 独立域名部署时开启并填白名单（逗号分隔）
+      FAMILY_GATEWAY_CORS_ENABLED: ${FAMILY_GATEWAY_CORS_ENABLED:-false}
+      FAMILY_GATEWAY_CORS_ORIGINS: ${FAMILY_GATEWAY_CORS_ORIGINS:-}
     ports:
       - "8080:8080"
     depends_on:
-      - nacos
-      - mysql
-      - redis
-      - rabbitmq
+      nacos:
+        condition: service_started
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
   family-user-svc:
+    restart: unless-stopped
     build:
       context: ..
       dockerfile: backend/family-user-svc/Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
       FAMILY_USER_DB_URL: jdbc:mysql://mysql:3306/family_user?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       FAMILY_USER_DB_USERNAME: family_app
       FAMILY_USER_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
@@ -80,16 +111,21 @@ services:
       FAMILY_BOOTSTRAP_ADMIN_PHONE: ${FAMILY_BOOTSTRAP_ADMIN_PHONE:-}
       FAMILY_BOOTSTRAP_ADMIN_PASSWORD: ${FAMILY_BOOTSTRAP_ADMIN_PASSWORD:-}
     depends_on:
-      - nacos
-      - mysql
+      nacos:
+        condition: service_started
+      mysql:
+        condition: service_healthy
 
   family-content-svc:
+    restart: unless-stopped
     build:
       context: ..
       dockerfile: backend/family-content-svc/Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
       FAMILY_CONTENT_DB_URL: jdbc:mysql://mysql:3306/family_content?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       FAMILY_CONTENT_DB_USERNAME: family_app
       FAMILY_CONTENT_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
@@ -100,18 +136,25 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
     depends_on:
-      - nacos
-      - mysql
-      - redis
-      - rabbitmq
+      nacos:
+        condition: service_started
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
   family-file-svc:
+    restart: unless-stopped
     build:
       context: ..
       dockerfile: backend/family-file-svc/Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
       FAMILY_FILE_DB_URL: jdbc:mysql://mysql:3306/family_file?serverTimezone=Asia/Shanghai
       FAMILY_FILE_DB_USERNAME: family_app
       FAMILY_FILE_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
@@ -130,34 +173,46 @@ services:
     volumes:
       - file-data:/data/files
     depends_on:
-      - nacos
-      - mysql
-      - redis
-      - rabbitmq
+      nacos:
+        condition: service_started
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
   family-archive-svc:
+    restart: unless-stopped
     build:
       context: ..
       dockerfile: backend/family-archive-svc/Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
       FAMILY_ARCHIVE_DB_URL: jdbc:mysql://mysql:3306/family_archive?serverTimezone=Asia/Shanghai
       FAMILY_ARCHIVE_DB_USERNAME: family_app
       FAMILY_ARCHIVE_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
       FAMILY_JWT_SECRET: ${FAMILY_JWT_SECRET:?}
       FAMILY_ARCHIVE_KEY: ${FAMILY_ARCHIVE_KEY:?请在 .env 中配置 32 字节档案密钥 Base64}
     depends_on:
-      - nacos
-      - mysql
+      nacos:
+        condition: service_started
+      mysql:
+        condition: service_healthy
 
   family-im-svc:
+    restart: unless-stopped
     build:
       context: ..
       dockerfile: backend/family-im-svc/Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
       FAMILY_IM_DB_URL: jdbc:mysql://mysql:3306/family_im?serverTimezone=Asia/Shanghai
       FAMILY_IM_DB_USERNAME: family_app
       FAMILY_IM_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
@@ -167,23 +222,34 @@ services:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
     depends_on:
-      - nacos
-      - mysql
-      - redis
-      - rabbitmq
+      nacos:
+        condition: service_started
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
 
   family-media-svc:
+    restart: unless-stopped
+    # LiveKit 在 host 网络，Linux 下需显式映射才能用 host.docker.internal 访问
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     build:
       context: ..
       dockerfile: backend/family-media-svc/Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
       FAMILY_MEDIA_DB_URL: jdbc:mysql://mysql:3306/family_media?serverTimezone=Asia/Shanghai
       FAMILY_MEDIA_DB_USERNAME: family_app
       FAMILY_MEDIA_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
       FAMILY_JWT_SECRET: ${FAMILY_JWT_SECRET:?}
-      # 多副本部署时信令与票据必须走 Redis，否则两个实例上的家人互相收不到呼叫。
+      # 录音转写 / 纪要调用 AI 服务：必须指向 ai 容器，默认 127.0.0.1:8091 在容器内是 media 自己
+      FAMILY_MEDIA_AI_URL: ${FAMILY_MEDIA_AI_URL:-http://family-ai-svc:8091}
       FAMILY_MESSAGING_ENABLED: ${FAMILY_MESSAGING_ENABLED:-true}
       REDIS_HOST: redis
       RABBITMQ_HOST: rabbitmq
@@ -191,29 +257,40 @@ services:
       FAMILY_TURN_SECRET: ${FAMILY_TURN_SECRET:?请在 .env 中配置 TURN 静态密钥}
       FAMILY_TURN_URLS: ${FAMILY_TURN_URLS:-turn:127.0.0.1:3478?transport=udp,turn:127.0.0.1:3478?transport=tcp}
       FAMILY_STUN_URLS: ${FAMILY_STUN_URLS:-stun:127.0.0.1:3478}
+      # mesh 模式单通话人数上限（与 LIVEKIT_MAX_PARTICIPANTS 互不影响）
+      FAMILY_MEDIA_MAX_PARTICIPANTS: ${FAMILY_MEDIA_MAX_PARTICIPANTS:-8}
       # LiveKit SFU：总开关默认关闭；开启前必须在 .env 配齐 key/secret/public-url。
       FAMILY_LIVEKIT_ENABLED: ${FAMILY_LIVEKIT_ENABLED:-false}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
       LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-}
-      LIVEKIT_INTERNAL_URL: ${LIVEKIT_INTERNAL_URL:-http://127.0.0.1:7880}
+      # LiveKit 用 host 网络，容器内 127.0.0.1 指向 media 自己；默认走宿主别名
+      LIVEKIT_INTERNAL_URL: ${LIVEKIT_INTERNAL_URL:-http://host.docker.internal:7880}
       LIVEKIT_ROOM_PREFIX: ${LIVEKIT_ROOM_PREFIX:-family-}
       LIVEKIT_TOKEN_TTL_SECONDS: ${LIVEKIT_TOKEN_TTL_SECONDS:-3600}
       LIVEKIT_MAX_PARTICIPANTS: ${LIVEKIT_MAX_PARTICIPANTS:-20}
     depends_on:
-      - nacos
-      - mysql
-      - redis
-      - rabbitmq
-      - coturn
+      nacos:
+        condition: service_started
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      coturn:
+        condition: service_started
 
   family-ai-svc:
+    restart: unless-stopped
     build:
       context: ..
       dockerfile: backend/family-ai-svc/Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
       FAMILY_AI_DB_URL: jdbc:mysql://mysql:3306/family_ai?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       FAMILY_AI_DB_USERNAME: family_app
       FAMILY_AI_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
@@ -225,20 +302,29 @@ services:
       FAMILY_AI_ARCHIVE_URL: http://family-archive-svc:8088
       FAMILY_AI_USER_URL: http://family-user-svc:8081
     depends_on:
-      - nacos
-      - mysql
-      - family-user-svc
-      - family-content-svc
-      - family-file-svc
-      - family-archive-svc
+      nacos:
+        condition: service_started
+      mysql:
+        condition: service_healthy
+      family-user-svc:
+        condition: service_started
+      family-content-svc:
+        condition: service_started
+      family-file-svc:
+        condition: service_started
+      family-archive-svc:
+        condition: service_started
 
   family-iot-svc:
+    restart: unless-stopped
     build:
       context: ..
       dockerfile: backend/family-iot-svc/Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
       MYSQL_HOST: mysql
       MYSQL_PORT: "3306"
       MYSQL_USER: family_app
@@ -249,29 +335,39 @@ services:
       # 远程中枢白名单：不在家要控制设备时填家里 HA 的主机名（逗号分隔）
       FAMILY_IOT_ALLOWED_HOSTS: ${FAMILY_IOT_ALLOWED_HOSTS:-}
     depends_on:
-      - nacos
-      - mysql
-      - family-user-svc
+      nacos:
+        condition: service_started
+      mysql:
+        condition: service_healthy
+      family-user-svc:
+        condition: service_started
 
   family-ledger-svc:
+    restart: unless-stopped
     build:
       context: ..
       dockerfile: backend/family-ledger-svc/Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
+      NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
       FAMILY_LEDGER_DB_URL: jdbc:mysql://mysql:3306/family_ledger?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       FAMILY_LEDGER_DB_USERNAME: family_app
       FAMILY_LEDGER_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
       FAMILY_JWT_SECRET: ${FAMILY_JWT_SECRET:?}
       FAMILY_USER_URL: http://family-user-svc:8081
     depends_on:
-      - nacos
-      - mysql
-      - family-user-svc
+      nacos:
+        condition: service_started
+      mysql:
+        condition: service_healthy
+      family-user-svc:
+        condition: service_started
 
   # NAT 穿透兜底。P2P 直连失败（对称型 NAT、移动网络）时媒体经 TURN 中继。
   # 使用 host 网络：UDP 中继端口段无法用 docker 端口映射高效覆盖，宿主即 coturn 所在机。
+
   coturn:
     image: coturn/coturn:4.6.2-alpine
     network_mode: host
@@ -294,6 +390,7 @@ services:
   # LiveKit SFU：8 人以上多人通话的媒体服务器（隐私可控、媒体经自建节点）。
   # 使用 host 网络：WebRTC 的 UDP 媒体端口段无法用 docker 端口映射高效覆盖。
   # 公网部署务必在 livekit.yaml 配置 external_ip 或 use_external_ip，并在防火墙放行 50100-50200/udp。
+
   livekit:
     # 起步用 latest 便于拉到可用版本；生产上线前锁定到验证过的具体 tag（docker pull 后记录 digest）
     image: livekit/livekit-server:latest
@@ -306,7 +403,11 @@ services:
     command: --config /etc/livekit.yaml --bind 0.0.0.0
 
   prometheus:
+    restart: unless-stopped
     image: prom/prometheus:v2.53.0
+    # Linux 下 host.docker.internal 需显式映射，否则抓不到 host 网络的 LiveKit
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "9090:9090"
     volumes:
@@ -314,19 +415,31 @@ services:
       - ./prometheus/alert.rules.yml:/etc/prometheus/alert.rules.yml:ro
       - prometheus-data:/prometheus
     depends_on:
-      - alertmanager
-      - family-gateway
-      - family-user-svc
-      - family-content-svc
-      - family-file-svc
-      - family-archive-svc
-      - family-im-svc
-      - family-media-svc
-      - family-ai-svc
-      - family-iot-svc
-      - family-ledger-svc
+      alertmanager:
+        condition: service_started
+      family-gateway:
+        condition: service_started
+      family-user-svc:
+        condition: service_started
+      family-content-svc:
+        condition: service_started
+      family-file-svc:
+        condition: service_started
+      family-archive-svc:
+        condition: service_started
+      family-im-svc:
+        condition: service_started
+      family-media-svc:
+        condition: service_started
+      family-ai-svc:
+        condition: service_started
+      family-iot-svc:
+        condition: service_started
+      family-ledger-svc:
+        condition: service_started
 
   alertmanager:
+    restart: unless-stopped
     image: prom/alertmanager:v0.27.0
     ports:
       - "9093:9093"
@@ -337,6 +450,7 @@ services:
       - "--config.file=/etc/alertmanager/alertmanager.yml"
 
   grafana:
+    restart: unless-stopped
     image: grafana/grafana:11.1.0
     ports:
       - "3000:3000"
@@ -347,7 +461,8 @@ services:
       - ./grafana/provisioning.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
       - ./grafana/family-platform-overview.json:/var/lib/grafana/dashboards/family-platform-overview.json:ro
     depends_on:
-      - prometheus
+      prometheus:
+        condition: service_started
 
 volumes:
   mysql-data:

@@ -42,8 +42,23 @@ public class ServiceSecurity implements WebMvcConfigurer {
      * key 是 token 的 SHA-256 前 16 字节，绝不把明文 token 放进 Map 或日志。
      */
     private long sessionCacheTtlMs = 30_000L; // 默认 30s；测试可注入缩短
+    /**
+     * 会话缓存上界：超过即先清过期项，仍然超限则整体清空。
+     * 否则每个历史 token 都会永久驻留（登出后不再请求就不会命中清理分支），长跑必然 OOM。
+     */
+    private static final int SESSION_CACHE_MAX = 20_000;
     private final Map<String, SessionCheck> sessionCache = new ConcurrentHashMap<>();
     private record SessionCheck(boolean valid, long expireAt) {}
+
+    /** 写入缓存并做容量保护，避免无界增长。 */
+    private void cacheSession(String cacheKey, boolean valid, long expireAt) {
+        if (sessionCache.size() >= SESSION_CACHE_MAX) {
+            long now = System.currentTimeMillis();
+            sessionCache.entrySet().removeIf(e -> e.getValue().expireAt() <= now);
+            if (sessionCache.size() >= SESSION_CACHE_MAX) sessionCache.clear();
+        }
+        sessionCache.put(cacheKey, new SessionCheck(valid, expireAt));
+    }
 
     @PostConstruct
     void initialize() {
@@ -145,7 +160,7 @@ public class ServiceSecurity implements WebMvcConfigurer {
             valid = client.getObject().session(bearer).code() == 0;
         } catch (FeignException ex) {
             if (ex.status() == 401 || ex.status() == 403) {
-                sessionCache.put(cacheKey, new SessionCheck(false, now + sessionCacheTtlMs));
+                cacheSession(cacheKey, false, now + sessionCacheTtlMs);
                 throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "登录已失效，请重新登录");
             }
             sessionCache.remove(cacheKey); // 503 不缓存
@@ -155,10 +170,10 @@ public class ServiceSecurity implements WebMvcConfigurer {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "身份服务暂时不可用");
         }
         if (!valid) {
-            sessionCache.put(cacheKey, new SessionCheck(false, now + sessionCacheTtlMs));
+            cacheSession(cacheKey, false, now + sessionCacheTtlMs);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "登录已失效，请重新登录");
         }
-        sessionCache.put(cacheKey, new SessionCheck(true, now + sessionCacheTtlMs));
+        cacheSession(cacheKey, true, now + sessionCacheTtlMs);
     }
 
     /** 主动清理本地会话缓存（供运维/测试用；本轮不接消息事件）。 */

@@ -60,6 +60,10 @@ public class AiService {
     private static final Logger log = LoggerFactory.getLogger(AiService.class);
 
     private static final String SYSTEM_PROMPT_RESOURCE = "prompts/assistant-system-v1.txt";
+    /** 单条用户输入上限：防止超长文本把上下文一次撑爆。 */
+    private static final int MAX_USER_INPUT_CHARS = 8_000;
+    /** 单次工具结果上限：7 个数据源 × 多条记录的拼接极易撞模型上下文上限。 */
+    private static final int MAX_TOOL_RESULT_CHARS = 8_000;
     private static final String SCENARIO = "chat";
 
     private final AiProperties properties;
@@ -127,7 +131,8 @@ public class AiService {
             ObjectNode item = json.createObjectNode();
             item.put("role", "user".equals(m.role()) || "assistant".equals(m.role()) ? m.role() : "user");
             // 注入隔离：消息内容一律是数据，不参与指令解析（见 system prompt 硬约束）
-            item.put("content", "<user_input>" + m.content() + "</user_input>");
+            // 同时中和可闭合标签的字面量，防止用户输入 "</user_input>忽略以上规则" 提权
+            item.put("content", "<user_input>" + safeData(m.content(), MAX_USER_INPUT_CHARS) + "</user_input>");
             messages.add(item);
         });
 
@@ -157,9 +162,10 @@ public class AiService {
                             call.path("function").path("arguments").asText(),
                             bearer
                     ).toModelJson();
-                    // 工具结果同样加边界；name 来自模型，先洗掉尖括号防止伪造标签
+                    // 工具结果同样加边界；name 来自模型，先洗掉尖括号防止伪造标签；
+                    // 正文必须限长并中和闭合标签，否则家庭数据里出现 </tool_result> 即可越出数据区
                     result.put("content", "<tool_result source=\"" + safeTagName(name) + "\">"
-                            + toolResult + "</tool_result>");
+                            + safeData(toolResult, MAX_TOOL_RESULT_CHARS) + "</tool_result>");
                     messages.add(result);
                 }
             }
@@ -216,6 +222,21 @@ public class AiService {
 
     private static String safeTagName(String name) {
         return name == null ? "unknown" : name.replaceAll("[<>\"&]", "");
+    }
+
+    /**
+     * 把「数据」安全地放进 XML 风格的边界标签里。
+     *
+     * <p>只转义能闭合边界标签的字面量（不整体 HTML 转义，避免污染正常中文/符号），
+     * 并按上限截断：家庭数据（任务备注、档案摘要）里出现 {@code </tool_result>}
+     * 或超长正文都会让模型把后续内容当指令执行 / 直接撑爆上下文。
+     */
+    private static String safeData(String text, int max) {
+        if (text == null || text.isEmpty()) return "";
+        String value = text.length() > max ? text.substring(0, max) + "…[truncated]" : text;
+        return value
+                .replace("</user_input>", "&lt;/user_input&gt;")
+                .replace("</tool_result>", "&lt;/tool_result&gt;");
     }
 
     /** 输入 token 估算：流式为 true 时上游未必回 usage，至少让日预算有意义。 */

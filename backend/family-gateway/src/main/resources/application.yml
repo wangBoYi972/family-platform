@@ -6,7 +6,9 @@ spring:
   cloud:
     nacos:
       discovery:
-        server-addr: 127.0.0.1:8848
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        username: ${NACOS_USERNAME:}
+        password: ${NACOS_PASSWORD:}
     gateway:
       routes:
         - id: family-user
@@ -74,3 +76,7 @@ family:
       burst-capacity: ${FAMILY_RATE_LIMIT_BURST:40}
     # 仅当直连客户端 IP 命中该白名单时才采信 X-Forwarded-For；留空 = 一律忽略该头，用 remoteAddress。
     trusted-proxies: ${FAMILY_GATEWAY_TRUSTED_PROXIES:}
+    # CORS 开关与白名单：默认关闭（生产由 Nginx 同源代理）；H5 独立域名部署时用环境变量开启。
+    cors:
+      enabled: ${FAMILY_GATEWAY_CORS_ENABLED:false}
+      allowed-origins: ${FAMILY_GATEWAY_CORS_ORIGINS:}

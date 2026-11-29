@@ -365,8 +365,7 @@ public class HealthCareServiceImpl implements HealthCareService {
     @Override
     public List<HealthReminderVO> scanTodayReminders(SessionPrincipal p, LocalDate today) {
         List<HealthReminderVO> result = new ArrayList<>();
-        List<MedicationPlan> active = plans.selectList(new LambdaQueryWrapper<MedicationPlan>()
-                .eq(MedicationPlan::getHouseholdId, p.householdId())
+        List<MedicationPlan> active = plans.selectList(readablePlans(p)
                 .eq(MedicationPlan::getEnabled, true)
                 .le(MedicationPlan::getStartDate, today)
                 .ge(MedicationPlan::getEndDate, today));

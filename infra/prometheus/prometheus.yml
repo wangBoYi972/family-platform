@@ -20,8 +20,9 @@ scrape_configs:
   - job_name: livekit
     metrics_path: /metrics
     static_configs:
-      # LiveKit 用 host 网络，容器名不可达；用 .env 注入的宿主地址或默认值
-      - targets: ["${LIVEKIT_METRICS_HOST:-127.0.0.1}:6789"]
+      # LiveKit 用 host 网络，容器名不可达。Prometheus 不支持 ${VAR:-default} 语法，
+      # 这里直接用 Docker 的宿主别名（Linux 需在 prometheus 服务加 extra_hosts: host.docker.internal:host-gateway）。
+      - targets: ["host.docker.internal:6789"]
 
   - job_name: family-services
     metrics_path: /actuator/prometheus

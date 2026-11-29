@@ -114,6 +114,8 @@ async function boot() {
   if (!props.active || client) return;
   loadRoster();
   await loadMediaConfig();
+  // await 期间面板可能已被关闭/切换：此时不能再建连接，否则泄漏一条 /ws/call 长连接
+  if (!props.active || client) return;
   client = new CallClient({ onEvent: handleEvent });
   try {
     await client.connect();

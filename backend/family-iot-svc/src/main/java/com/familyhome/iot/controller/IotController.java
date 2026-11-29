@@ -226,48 +226,30 @@ public class IotController {
 
   /**
    * 执行设备命令
+   *
+   * <p>异常交给 ApiErrors 统一出口（IllegalArgumentException→400、IllegalStateException→500），
+   * 保证 HTTP 状态码与 body.code 一致；此前是 202 + body.code=400，前端与监控都会误判。
    */
   @PostMapping("/devices/{entityId}/command")
-  @ResponseStatus(HttpStatus.ACCEPTED)
   public ApiResponse<Void> executeCommand(
       HttpServletRequest r,
       @PathVariable String entityId,
-      @Valid @RequestBody IotCommandDTO dto) {
+      @Valid @RequestBody IotCommandDTO dto) throws Exception {
     SessionPrincipal principal = SessionPrincipal.from(r);
-    long householdId = principal.householdId();
-    long userId = principal.userId();
-
-    try {
-      commandService.executeCommand(householdId, userId, entityId, dto);
-      return ApiResponse.success(null);
-    } catch (IllegalArgumentException e) {
-      return ApiResponse.failure(400, e.getMessage());
-    } catch (Exception e) {
-      log.error("执行命令失败", e);
-      return ApiResponse.failure(500, "命令执行失败");
-    }
+    commandService.executeCommand(
+        principal.householdId(), principal.userId(), entityId, dto);
+    return ApiResponse.success(null);
   }
 
   /**
    * 触发场景
    */
   @PostMapping("/scenes/{entityId}/activate")
-  @ResponseStatus(HttpStatus.ACCEPTED)
   public ApiResponse<Void> activateScene(
       HttpServletRequest r,
-      @PathVariable String entityId) {
+      @PathVariable String entityId) throws Exception {
     SessionPrincipal principal = SessionPrincipal.from(r);
-    long householdId = principal.householdId();
-    long userId = principal.userId();
-
-    try {
-      commandService.activateScene(householdId, userId, entityId);
-      return ApiResponse.success(null);
-    } catch (IllegalArgumentException e) {
-      return ApiResponse.failure(400, e.getMessage());
-    } catch (Exception e) {
-      log.error("触发场景失败", e);
-      return ApiResponse.failure(500, "场景触发失败");
-    }
+    commandService.activateScene(principal.householdId(), principal.userId(), entityId);
+    return ApiResponse.success(null);
   }
 }

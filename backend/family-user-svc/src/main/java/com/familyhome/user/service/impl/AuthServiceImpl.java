@@ -33,6 +33,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AuthServiceImpl implements AuthService {
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(AuthServiceImpl.class);
     @Autowired
     private AuthProperties properties;
     @Autowired
@@ -85,6 +87,14 @@ public class AuthServiceImpl implements AuthService {
     public LoginVO passwordLogin(PasswordLoginDTO request) {
         if (!Set.of("admin", "family", "archive").contains(request.client()))
             throw new IllegalArgumentException("无效的客户端类型");
+        // 生产唯一登录入口必须有防爆破限流（此前只在验证码登录/注册里调用，passwordLogin 裸奔）。
+        // 429 直接抛给调用方；Redis 不可用（503）时降级放行，避免限流组件故障拖垮登录。
+        try {
+            loginRateLimiter.checkAndIncrement("password-login", request.phone(), loginAttemptLimit);
+        } catch (ResponseStatusException rateEx) {
+            if (rateEx.getStatusCode().value() == HttpStatus.TOO_MANY_REQUESTS.value()) throw rateEx;
+            log.warn("登录限流不可用，降级放行: {}", rateEx.getReason());
+        }
         // 以数据库行锁串行化同一账号的认证和改密，防止多实例并发绕过计数。
         var entry = whitelist.lockByPhone(request.phone());
         passwordVerifier.verify(request.phone(), request.password(), false);

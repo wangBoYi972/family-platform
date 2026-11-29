@@ -29,6 +29,9 @@ export function usePagedList(fetchPage, { size = PAGE_SIZE, keyOf } = {}) {
   async function refresh() {
     const current = ++token;
     loading.value = true;
+    // 抢占进行中的 loadMore：它可能永远不会走 finally，这里必须主动复位，
+    // 否则「加载更多」按钮会永久停在 loading 状态。
+    loadingMore.value = false;
     syncing.value = false;
     error.value = null;
     try {
@@ -59,6 +62,7 @@ export function usePagedList(fetchPage, { size = PAGE_SIZE, keyOf } = {}) {
     if (target <= 1) return refresh();
     const current = ++token;
     syncing.value = true;
+    loadingMore.value = false; // 同上：抢占 loadMore 时清除其 loading 标志
     error.value = null;
     try {
       const pages = await Promise.all(
@@ -96,7 +100,9 @@ export function usePagedList(fetchPage, { size = PAGE_SIZE, keyOf } = {}) {
       if (current === token) error.value = e;
       return false;
     } finally {
-      if (current === token) loadingMore.value = false;
+      // 无条件复位：loadMore 是互斥的（入口已判 loadingMore），
+      // 若仍按 token 判断，被 refresh 抢占后会永久卡在 loading。
+      loadingMore.value = false;
     }
   }
 

@@ -16,7 +16,7 @@ const props = defineProps({
   /** 实时通道是否连着。连着就不必为「谁已读」额外轮询，后端会推。 */
   live: { type: Boolean, default: false }
 });
-const emit = defineEmits(["session-ended", "unread-change", "call", "call-history"]);
+const emit = defineEmits(["session-ended", "unread-change", "call", "call-history", "peer-consumed"]);
 
 const conversations = ref([]), members = ref([]), session = ref(null);
 const active = ref(""), activeTitle = ref(""), messages = ref([]), draft = ref("");
@@ -255,17 +255,18 @@ async function loadMessages() {
     report(error);
   }
 }
-async function loadReceipts() {
-  try { receipts.value = await request("/im/conversations/" + active.value + "/read"); }
+async function loadReceipts(conv = active.value) {
+  if (!conv) { receipts.value = []; return; }
+  try { receipts.value = await request("/im/conversations/" + conv + "/read"); }
   catch { receipts.value = []; }
 }
-async function markRead() {
+async function markRead(conv = active.value) {
   const id = lastMessageId.value;
-  if (!id || !active.value || isAi()) return;
+  if (!id || !conv || isAi()) return;
   try {
-    await request("/im/conversations/" + active.value + "/read", { method: "POST", data: { messageId: id } });
+    await request("/im/conversations/" + conv + "/read", { method: "POST", data: { messageId: id } });
     // 连着实时通道时回执由后端推回来，不用再拉一遍；断线才需要自己补
-    if (active.value && !props.live) await loadReceipts();
+    if (conv === active.value && !props.live) await loadReceipts(conv);
   } catch { /* 已读回执失败不影响聊天 */ }
 }
 
@@ -324,16 +325,21 @@ async function loadEarlier() {
 }
 async function poll() {
   if (!active.value || isAi()) return;
+  // 捕获发起时的会话与代号：await 期间用户可能已经切走，
+  // 否则会把 A 的消息写进 B、用 A 的 messageId 给 B 标已读、并污染 B 的增量游标。
+  const conv = active.value;
+  const gen = generation;
   try {
-    const incoming = await request("/im/conversations/" + active.value + "/messages", { data: { after: lastMessageId.value } });
+    const incoming = await request("/im/conversations/" + conv + "/messages", { data: { after: lastMessageId.value } });
+    if (gen !== generation || conv !== active.value) return; // 已切会话，丢弃本次结果
     if (incoming.length) {
       append(incoming);
       await toBottom();
-      markRead();
+      markRead(conv);
       loadConversations().catch(() => {});
     } else if (!props.live) {
       // 只有断线时才为「谁已读」轮询：连着的时候后端会推 type=read
-      loadReceipts();
+      loadReceipts(conv);
     }
   } catch { /* 轮询失败静默，等待下一次 */ }
 }
@@ -458,17 +464,21 @@ async function sendText() {
   requestNotify(request, [TEMPLATE_KEYS.imMessage]).catch(() => {});
   sending.value = true;
   const clientId = uuid();
+  const conv = active.value; // 发送目标在发起时就锁定，避免 await 期间切换会话导致串台
   try {
-    const created = await request("/im/conversations/" + active.value + "/messages", { method: "POST", data: { clientId, kind: "TEXT", body: text } });
+    const created = await request("/im/conversations/" + conv + "/messages", { method: "POST", data: { clientId, kind: "TEXT", body: text } });
+    // 已切到别的会话：消息已正确发到原会话，但不要清空新会话的输入框、也不要append到当前视图
+    if (conv !== active.value) return;
     draft.value = "";
     append([created]);
     await toBottom();
-    markRead();
+    markRead(conv);
   } catch (error) { report(error); }
   finally { sending.value = false; }
 }
 async function sendImage() {
   if (sending.value || !active.value) return;
+  const conv = active.value; // 选图/上传耗时最久，必须在开始时锁定目标会话
   sending.value = true;
   try {
     const result = await uni.chooseImage({ count: 1, sizeType: ["compressed"] });
@@ -476,11 +486,12 @@ async function sendImage() {
     if (!path) return;
     const file = await upload("/files", path, { visibility: "FAMILY" });
     const clientId = uuid();
-    const created = await request("/im/conversations/" + active.value + "/messages", { method: "POST", data: { clientId, kind: "IMAGE", body: file.id } });
+    const created = await request("/im/conversations/" + conv + "/messages", { method: "POST", data: { clientId, kind: "IMAGE", body: file.id } });
+    if (conv !== active.value) return;
     append([created]);
     await cachePreview(file.id);
     await toBottom();
-    markRead();
+    markRead(conv);
   } catch (error) {
     if (!String(error?.errMsg || "").includes("cancel")) report(error);
   } finally { sending.value = false; }
@@ -499,6 +510,7 @@ function previewImages(current) {
  */
 async function sendFile() {
   if (sending.value || !active.value) return;
+  const conv = active.value; // 选文件/上传耗时，开始时锁定目标会话
   sending.value = true;
   try {
     const result = await uni.chooseFile({ count: 1 });
@@ -506,11 +518,12 @@ async function sendFile() {
     if (!picked) return;
     const file = await upload("/files", picked.path || picked.tempFilePath, { visibility: "FAMILY" });
     const clientId = uuid();
-    const created = await request("/im/conversations/" + active.value + "/messages", { method: "POST", data: { clientId, kind: "FILE", body: file.id } });
+    const created = await request("/im/conversations/" + conv + "/messages", { method: "POST", data: { clientId, kind: "FILE", body: file.id } });
     fileMeta.value = { ...fileMeta.value, [file.id]: file };
+    if (conv !== active.value) return;
     append([created]);
     await toBottom();
-    markRead();
+    markRead(conv);
   } catch (error) {
     if (!String(error?.errMsg || "").includes("cancel")) report(error);
   } finally { sending.value = false; }
@@ -595,18 +608,20 @@ function cancelRecord() {
 
 async function sendVoice(filePath) {
   if (!active.value) return;
+  const conv = active.value; // 上传耗时时仍发往录音开始时的会话
   sending.value = true;
   try {
     const file = await upload("/files", filePath, { visibility: "FAMILY" });
     const clientId = uuid();
-    const created = await request("/im/conversations/" + active.value + "/messages", {
+    const created = await request("/im/conversations/" + conv + "/messages", {
       method: "POST",
       data: { clientId, kind: "AUDIO", body: file.id }
     });
+    if (conv !== active.value) return;
     append([created]);
     await cacheAudio(file.id);
     await toBottom();
-    markRead();
+    markRead(conv);
   } catch (error) { report(error); }
   finally { sending.value = false; }
 }
@@ -665,7 +680,12 @@ async function load() {
 }
 onMounted(async () => {
   await load();
-  if (props.peerId && session.value) openDirect(props.peerId);
+  if (props.peerId && session.value) {
+    openDirect(props.peerId);
+    // 通知宿主从状态里清掉「本次跳转带过来的私聊目标」：
+    // 否则离开再进聊天 tab 会被永久钉在这个私聊里，回不到会话列表。
+    emit("peer-consumed");
+  }
   else if (displayConversations.value.length && !isNarrowScreen()) select(displayConversations.value[0]);
 });
 onUnmounted(() => { generation++; stopPolling(); stopVoice(); });

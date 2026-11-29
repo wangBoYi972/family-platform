@@ -3,7 +3,7 @@ package com.familyhome.iot.service.impl;
 import com.familyhome.iot.service.IotWebSocketService;
 import com.familyhome.iot.service.IotDeviceService;
 import com.familyhome.iot.service.IotHubService;
-import com.familyhome.iot.util.UrlValidator;
+import com.familyhome.iot.util.HubUrlValidator;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -41,6 +41,9 @@ public class IotWebSocketServiceImpl implements IotWebSocketService {
   @Autowired
   private com.familyhome.iot.config.IotConfig iotConfig;
 
+  @Autowired
+  private com.familyhome.iot.util.HubUrlValidator hubUrlValidator;
+
   public IotWebSocketServiceImpl() {
     this.httpClient = HttpClient.newHttpClient();
   }
@@ -67,13 +70,15 @@ public class IotWebSocketServiceImpl implements IotWebSocketService {
         .replaceAll("^https?://", "")  // 移除协议头
         .replaceAll("/$", "");         // 移除尾部斜杠
 
-    // 安全检查：只允许私网地址的 WebSocket 连接
-    if (!UrlValidator.isSafeUrl(hub.getBaseUrl())) {
+    // 与 HTTP 侧共用同一套地址校验：私网放行 + 远程白名单精确匹配，
+    // 否则通过 /hub/test 校验的远程中枢（如 Tailscale / HA Cloud）实时链路永远建不起来。
+    if (!hubUrlValidator.isAllowed(hub.getBaseUrl())) {
       throw new IllegalArgumentException("WebSocket 地址不安全");
     }
 
-    // 拼接完整的 WebSocket URL
-    String fullWsUrl = "ws://" + wsUrl + "/api/websocket";
+    // 保留原协议语义：https 中枢必须走 wss，避免把令牌明文发送
+    boolean secure = hub.getBaseUrl().toLowerCase().startsWith("https://");
+    String fullWsUrl = (secure ? "wss://" : "ws://") + wsUrl + "/api/websocket";
 
     log.info("正在连接家庭 {} 的中枢 WebSocket: {}", householdId, fullWsUrl);
 

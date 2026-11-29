@@ -46,6 +46,9 @@ public class IotCommandServiceImpl implements IotCommandService {
       "media_player.media_pause", "media_player.media_next_track",
       "media_player.media_previous_track"
   };
+  /** 静态不可变集合：命令校验在热路径上，避免每次执行都 new HashSet + 拷贝数组。 */
+  private static final java.util.Set<String> ALLOWED_COMMAND_SET =
+      java.util.Set.of(ALLOWED_COMMANDS);
 
   @Autowired
   private IotHubService hubService;
@@ -137,8 +140,12 @@ public class IotCommandServiceImpl implements IotCommandService {
       cmdLog.setErrorMessage(e.getMessage());
       throw e;
     } finally {
-      // 记录命令日志（成功和失败都记）
-      commandLogMapper.insert(cmdLog);
+      // 记录命令日志（成功和失败都记）；日志落库失败不能覆盖原始异常或把成功误报成失败
+      try {
+        commandLogMapper.insert(cmdLog);
+      } catch (RuntimeException logEx) {
+        log.warn("写入 IoT 命令日志失败: {}", logEx.getMessage());
+      }
     }
   }
 
@@ -179,14 +186,21 @@ public class IotCommandServiceImpl implements IotCommandService {
       cmdLog.setSuccess(success);
 
       if (!success) {
-        cmdLog.setErrorMessage("Home Assistant 返回失败状态");
+        String reason = "Home Assistant 返回失败状态";
+        cmdLog.setErrorMessage(reason);
+        // 与 executeCommand 一致：场景触发失败必须让接口返回失败，否则前端显示"已触发"但设备没动
+        throw new IllegalStateException(reason);
       }
     } catch (Exception e) {
       cmdLog.setSuccess(false);
       cmdLog.setErrorMessage(e.getMessage());
       throw e;
     } finally {
-      commandLogMapper.insert(cmdLog);
+      try {
+        commandLogMapper.insert(cmdLog);
+      } catch (RuntimeException logEx) {
+        log.warn("写入 IoT 命令日志失败: {}", logEx.getMessage());
+      }
     }
   }
 
@@ -286,8 +300,6 @@ public class IotCommandServiceImpl implements IotCommandService {
   }
 
   private boolean isCommandAllowed(String command) {
-    // 使用 Set 而非数组，提高查询效率
-    final Set<String> allowed = new HashSet<>(Arrays.asList(ALLOWED_COMMANDS));
-    return allowed.contains(command);
+    return ALLOWED_COMMAND_SET.contains(command);
   }
 }

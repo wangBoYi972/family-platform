@@ -10,6 +10,7 @@ const newAccount = ref({ phone: "", role: "MEMBER", password: "" });
 // 关键字搜索：下推服务端在 SQL 里匹配手机号/角色；300ms 防抖避免每敲一个字就发请求
 const keyword = ref("");
 let searchTimer = null;
+let loadSeq = 0;
 function onKeywordInput() {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(load, 300);
@@ -26,10 +27,17 @@ function validPassword(password) {
   return password.length >= 12 && password.length <= 64 && new TextEncoder().encode(password).length <= 72;
 }
 async function load() {
+  // 每次请求带自增序号：300ms 防抖只能减少请求，挡不住「旧请求慢、新请求快」的乱序返回，
+  // 否则清空关键字后旧结果会重新覆盖回来。
+  const seq = ++loadSeq;
   loading.value = true;
-  try { rows.value = await request("/users/whitelist" + (keyword.value.trim() ? "?keyword=" + encodeURIComponent(keyword.value.trim()) : "")); }
-  catch (error) { ElMessage.error(error.message); }
-  finally { loading.value = false; }
+  try {
+    const rowsFetched = await request("/users/whitelist" + (keyword.value.trim() ? "?keyword=" + encodeURIComponent(keyword.value.trim()) : ""));
+    if (seq !== loadSeq) return; // 已被更新的请求取代，丢弃本次结果
+    rows.value = rowsFetched;
+  }
+  catch (error) { if (seq === loadSeq) ElMessage.error(error.message); }
+  finally { if (seq === loadSeq) loading.value = false; }
 }
 async function createAccount() {
   if (saving.value) return;
