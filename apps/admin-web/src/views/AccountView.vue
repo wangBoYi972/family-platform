@@ -23,6 +23,11 @@ const issuedCode = ref("");
 const newInvite = ref({ role: "MEMBER", maxUses: 1, expiresInHours: 24 });
 const passwordForm = ref({ currentPassword: "", newPassword: "", confirmation: "" });
 const resetPassword = ref("");
+// 找回密码：管理员为成员发放一次性重置码，本人凭手机号 + 码自助设置新密码。
+const resetCodeRows = ref([]);
+const resetCodeTarget = ref(null);
+const resetCodeIssuing = ref(false);
+const issuedResetCode = ref("");
 function validPassword(password) {
   return password.length >= 12 && password.length <= 64 && new TextEncoder().encode(password).length <= 72;
 }
@@ -53,6 +58,28 @@ async function createAccount() {
 async function loadInvites() {
   try { inviteRows.value = await request("/users/invite-codes"); }
   catch (error) { ElMessage.error(error.message); }
+}
+async function loadResetCodes() {
+  try { resetCodeRows.value = await request("/users/password-reset-codes"); }
+  catch (error) { ElMessage.error(error.message); }
+}
+async function issueResetCode() {
+  if (resetCodeIssuing.value || !resetCodeTarget.value) return;
+  resetCodeIssuing.value = true;
+  try {
+    const issued = await request("/users/password-reset-codes", { method: "POST", data: { phone: resetCodeTarget.value.phone, expiresInHours: 2 } });
+    resetCodeTarget.value = null;
+    issuedResetCode.value = issued.code;
+    await loadResetCodes();
+  } catch (error) { ElMessage.error(error.message); }
+  finally { resetCodeIssuing.value = false; }
+}
+async function revokeResetCode(row) {
+  try {
+    await ElMessageBox.confirm("作废后该重置码立即失效。", "作废重置码", { confirmButtonText: "确认作废", cancelButtonText: "取消", type: "warning" });
+    await request("/users/password-reset-codes/" + row.id, { method: "DELETE" });
+    await loadResetCodes();
+  } catch (error) { if (error instanceof Error) ElMessage.error(error.message); }
 }
 async function issueInvite() {
   if (inviteIssuing.value) return;
@@ -112,19 +139,19 @@ async function change() {
   } catch (error) { ElMessage.error(error.message); }
   finally { saving.value = false; }
 }
-onMounted(async () => { await load(); await loadInvites(); });
+onMounted(async () => { await load(); await loadInvites(); await loadResetCodes(); });
 </script>
 
 <template>
   <main class="account-page">
-    <header><div><h1>账号与家庭成员</h1><p>管理真实账号、访问权限和登录密码。</p></div><el-button @click="emit('navigate', '任务')">返回工作台</el-button></header>
+    <header><div><h1>账号与家庭成员</h1><p>管理真实账号、访问权限和登录密码。</p></div><el-button @click="emit('navigate', '概览')">返回概览</el-button></header>
     <section v-loading="loading">
       <div class="section-heading"><h2>成员账号</h2><el-input v-model="keyword" class="member-search" placeholder="搜索手机号或角色" clearable maxlength="30" @input="onKeywordInput" @clear="load" @keyup.enter="load" /><el-button type="primary" @click="creating = true">新增账号</el-button></div>
       <el-table :data="rows" empty-text="暂无成员账号">
         <el-table-column prop="phone" label="手机号" min-width="150" />
         <el-table-column label="角色" width="100"><template #default="{ row }">{{ row.role === 'ADMIN' ? '管理员' : '成员' }}</template></el-table-column>
         <el-table-column label="状态" width="100"><template #default="{ row }">{{ row.enabled ? '已启用' : '已停用' }}</template></el-table-column>
-        <el-table-column label="操作" min-width="180"><template #default="{ row }"><el-button :disabled="!row.enabled" text @click="resetTarget = row; resetPassword = ''">设置密码</el-button><el-button :disabled="!row.enabled" text type="danger" @click="disable(row)">停用</el-button></template></el-table-column>
+        <el-table-column label="操作" min-width="260"><template #default="{ row }"><el-button :disabled="!row.enabled" text @click="resetTarget = row; resetPassword = ''">设置密码</el-button><el-button :disabled="!row.enabled" text @click="resetCodeTarget = row">发放重置码</el-button><el-button :disabled="!row.enabled" text type="danger" @click="disable(row)">停用</el-button></template></el-table-column>
       </el-table>
     </section>
     <section>
@@ -140,8 +167,17 @@ onMounted(async () => { await load(); await loadInvites(); });
         <el-table-column label="操作" min-width="110"><template #default="{ row }"><el-button :disabled="!row.enabled" text type="danger" @click="revokeInvite(row)">作废</el-button></template></el-table-column>
       </el-table>
     </section>
+    <section>
+      <div class="section-heading"><h2>找回密码 · 重置码</h2><p class="section-note">成员忘记密码时，发放一枚绑定手机号的一次性重置码，本人可在登录页自助设置新密码。</p></div>
+      <el-table :data="resetCodeRows" empty-text="暂未发放重置码">
+        <el-table-column prop="phone" label="手机号" min-width="150" />
+        <el-table-column label="重置码" min-width="120"><template #default="{ row }">RST-****-{{ row.hint }}</template></el-table-column>
+        <el-table-column prop="expiresAt" label="有效期至" min-width="200" />
+        <el-table-column label="操作" min-width="100"><template #default="{ row }"><el-button text type="danger" @click="revokeResetCode(row)">作废</el-button></template></el-table-column>
+      </el-table>
+    </section>
     <section class="password-section">
-      <h2>修改本人密码</h2><p>修改后所有设备需要重新登录。密码为 12 至 64 个字符，UTF-8 编码不超过 72 字节。</p>
+      <h2>修改本人密码</h2><p>修改后所有设备需要重新登录。密码为 12 至 64 个字符，UTF-8 编码不超过 72 字节。忘记密码且无法登录时，请让另一位管理员在上方为你发放重置码。</p>
       <el-form label-position="top" @submit.prevent="change">
         <el-form-item label="当前密码"><el-input v-model="passwordForm.currentPassword" type="password" autocomplete="current-password" maxlength="64" show-password /></el-form-item>
         <el-form-item label="新密码"><el-input v-model="passwordForm.newPassword" type="password" autocomplete="new-password" maxlength="64" show-password /></el-form-item>
@@ -170,12 +206,22 @@ onMounted(async () => { await load(); await loadInvites(); });
       <p>将撤销该成员所有设备上的原有登录。</p><el-input v-model="resetPassword" type="password" autocomplete="new-password" maxlength="64" show-password placeholder="12 至 64 位新密码" />
       <template #footer><el-button @click="resetTarget = null; resetPassword = ''">取消</el-button><el-button type="primary" :loading="saving" @click="reset">确认设置</el-button></template>
     </el-dialog>
+    <el-dialog :model-value="Boolean(resetCodeTarget)" title="发放密码重置码" width="min(440px, 92vw)" @update:model-value="value => { if (!value) resetCodeTarget = null; }">
+      <p>为 {{ resetCodeTarget?.phone }} 发放一枚重置码，2 小时内有效、仅可使用一次。请通过安全渠道转告本人，由其自行设置新密码（管理员无需知道新密码）。</p>
+      <template #footer><el-button @click="resetCodeTarget = null">取消</el-button><el-button type="primary" :loading="resetCodeIssuing" @click="issueResetCode">发放</el-button></template>
+    </el-dialog>
+    <el-dialog :model-value="Boolean(issuedResetCode)" title="重置码已生成" width="min(440px, 92vw)" @update:model-value="value => { if (!value) issuedResetCode = ''; }">
+      <p>这串重置码只显示这一次，请立即复制并通过安全渠道发送给本人。</p>
+      <div class="issued-code"><code>{{ issuedResetCode }}</code><el-button text @click="navigator.clipboard.writeText(issuedResetCode)">复制</el-button></div>
+      <template #footer><el-button type="primary" @click="issuedResetCode = ''">我已记下</el-button></template>
+    </el-dialog>
   </main>
 </template>
 
 <style scoped>
 .account-page{max-width:980px}.account-page header,.section-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}.account-page h1{font-size:28px;font-weight:700;letter-spacing:-.02em}.account-page h2{font-size:20px;font-weight:650}.account-page p{color:var(--c-muted);line-height:1.7}.account-page h1,.account-page h2{font-family:var(--font-display)}.account-page section{margin-top:28px;padding:22px 24px;border-radius:30px;background:rgba(255,255,255,.54);border:1px solid rgba(255,255,255,.8);backdrop-filter:blur(20px)}.password-section form{max-width:420px}
 .member-search{max-width:220px}
+.section-note{font-size:13px;color:var(--c-muted);margin:0}
 .issued-code{display:flex;align-items:center;gap:10px;margin-top:6px;padding:12px 14px;border-radius:10px;background:var(--c-bg-2,rgba(79,125,198,.06));border:1px dashed var(--c-glass-line)}
 .issued-code code{font-size:18px;letter-spacing:.08em;font-weight:650}
 </style>

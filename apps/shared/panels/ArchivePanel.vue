@@ -170,7 +170,7 @@ defineExpose({ load, sync });
       <view class="stat"><text class="stat-value">{{ stats.shared }}</text><text class="stat-label">全家可见</text></view>
     </view>
     <text v-else class="scope-note">筛选结果 {{ rows.length }} 条{{ exhausted ? '' : '（还有更多，继续加载可看到全部匹配）' }}</text>
-    <text v-if="!exhausted && rows.length" class="hint">统计与筛选基于已加载的 {{ rows.length }} 条，继续加载可扩大范围</text>
+    <text v-if="!exhausted && rows.length" class="hint">已显示 {{ rows.length }} 条，继续加载可查看更多</text>
 
     <view v-if="isAdmin" class="summary-toggle">
       <button size="mini" @click="toggleSummary">{{ showSummary ? "收起访问总览" : "📊 访问总览（近 30 天）" }}</button>

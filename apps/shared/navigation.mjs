@@ -21,10 +21,10 @@ export const FAMILY_NAV_TARGETS = {
   files: { tab: "我的家", homeTab: "文件" }
 };
 
-/** 移动端：五个分组 tab，子标签统一挂在 `sub` 上。 */
+/** 移动端：五个分组 tab（今天/任务/家庭圈/消息/我的家），子标签统一挂在 `sub` 上。 */
 export const MOBILE_NAV_TARGETS = {
   tasks: { tab: "任务" },
-  calendar: { tab: "日程", sub: "家庭日历" },
+  calendar: { tab: "我的家", sub: "家庭日历" },
   dynamics: { tab: "家庭圈", sub: "动态" },
   albums: { tab: "家庭圈", sub: "相册" },
   notices: { tab: "我的家", sub: "公告" },

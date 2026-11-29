@@ -1,17 +1,25 @@
 <script setup>
-import { ref, watch } from "vue";
+import { ref, reactive, watch } from "vue";
 import { onShow, onUnload } from "@dcloudio/uni-app";
 import { subscribeSessionEnded } from "@shared/session-events.mjs";
 import { login, request } from "../../utils/request";
 const isArchive = true;
 const phone = ref(""), password = ref(""), token = ref(uni.getStorageSync("family_access_token"));
+const loginMode = ref("login"); // login | reset
+const resetForm = ref({ phone: "", code: "", password: "", confirmation: "" });
 const tasks = ref([]), entries = ref([]), tab = ref(isArchive ? "档案" : "任务"), loading = ref(false), submitting = ref(false);
 const changingPassword = ref(false), currentPassword = ref(""), newPassword = ref(""), confirmation = ref("");
-const now = new Date();
-const dateText = `${now.getMonth() + 1} 月 ${now.getDate()} 日`;
-const weekText = "周" + "日一二三四五六"[now.getDay()];
-const hour = now.getHours();
-const greeting = hour < 6 ? "夜深了" : hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
+// 日期与问候随真实时间刷新（常开设备跨零点不会停在昨天）。
+const clock = reactive({ dateText: "", weekText: "", greeting: "" });
+function refreshClock() {
+  const now = new Date();
+  clock.dateText = `${now.getMonth() + 1} 月 ${now.getDate()} 日`;
+  clock.weekText = "周" + "日一二三四五六"[now.getDay()];
+  const hour = now.getHours();
+  clock.greeting = hour < 6 ? "夜深了" : hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
+}
+refreshClock();
+let clockTimer = null;
 let loadSequence = 0;
 function report(error) { if (error.status === 401) token.value = ""; uni.showToast({ title: error.message || "请求失败", icon: "none" }); }
 async function signIn() {
@@ -42,7 +50,29 @@ function clearSession() {
 }
 // 任意请求报 401 统一退回登录态（档案端有自己的 request 实现，已接入同一事件总线）
 const unsubscribeSession = subscribeSessionEnded(clearSession);
-onUnload(() => unsubscribeSession());
+onUnload(() => {
+  if (clockTimer) clearInterval(clockTimer);
+  clockTimer = null;
+  unsubscribeSession();
+});
+/** 凭手机号 + 管理员发放的一次性重置码自助设置新密码。 */
+async function resetPassword() {
+  if (submitting.value) return;
+  const body = resetForm.value;
+  if (!/^1[0-9]{10}$/.test(body.phone)) return uni.showToast({ title: "请输入正确手机号", icon: "none" });
+  if (!body.code.trim()) return uni.showToast({ title: "请输入管理员发放的重置码", icon: "none" });
+  if (body.password.length < 12 || body.password.length > 64) return uni.showToast({ title: "密码需要 12 至 64 位", icon: "none" });
+  if (body.password !== body.confirmation) return uni.showToast({ title: "两次输入的密码不一致", icon: "none" });
+  submitting.value = true;
+  try {
+    await request("/auth/password-reset-confirm", { method: "POST", authenticated: false, data: { phone: body.phone, code: body.code.trim().toUpperCase(), password: body.password } });
+    loginMode.value = "login";
+    resetForm.value = { phone: "", code: "", password: "", confirmation: "" };
+    uni.showToast({ title: "密码已重置，请用新密码登录", icon: "none" });
+  } catch (error) { report(error); }
+  finally { submitting.value = false; }
+}
+
 async function logout() {
   if (submitting.value) return;
   submitting.value = true;
@@ -60,7 +90,11 @@ async function changePassword() {
   } catch (error) { report(error); } finally { submitting.value = false; }
 }
 watch(tab, load);
-onShow(load);
+onShow(() => {
+  if (!clockTimer) clockTimer = setInterval(refreshClock, 60_000);
+  refreshClock();
+  load();
+});
 </script>
 <template>
 <view class="page">
@@ -79,15 +113,35 @@ onShow(load);
       <text class="story-bottom">档案 · 证件 · 健康 · 备忘</text>
     </view>
     <view class="login mf-rise" style="--i:2">
-      <text class="eyebrow">{{ greeting }}，欢迎回来</text>
-      <text class="login-title">进入家庭档案</text>
-      <text class="description">使用管理员为你开通的家庭账号登录。</text>
-      <text class="field-label">手机号</text>
-      <input v-model="phone" class="input" type="number" maxlength="11" placeholder="请输入手机号" />
-      <text class="field-label">账号密码</text>
-      <input v-model="password" class="input" maxlength="64" password placeholder="请输入密码" @confirm="signIn" />
-      <button class="mf-btn login-button" :loading="submitting" :disabled="submitting" @click="signIn">查看家庭档案</button>
-      <text class="login-note">仅向家庭成员开放 · 每次访问留痕</text>
+      <text class="eyebrow">{{ clock.greeting }}，欢迎回来</text>
+      <view class="auth-tabs">
+        <text :class="['auth-tab', { on: loginMode === 'login' }]" @click="loginMode = 'login'">登录</text>
+        <text :class="['auth-tab', { on: loginMode === 'reset' }]" @click="loginMode = 'reset'">找回密码</text>
+      </view>
+      <template v-if="loginMode === 'login'">
+        <text class="login-title">进入家庭档案</text>
+        <text class="description">使用管理员为你开通的家庭账号登录。</text>
+        <text class="field-label">手机号</text>
+        <input v-model="phone" class="input" type="number" maxlength="11" placeholder="请输入手机号" />
+        <text class="field-label">账号密码</text>
+        <input v-model="password" class="input" maxlength="64" password placeholder="请输入密码" @confirm="signIn" />
+        <button class="mf-btn login-button" :loading="submitting" :disabled="submitting" @click="signIn">查看家庭档案</button>
+        <text class="login-note">仅向家庭成员开放 · 每次访问留痕</text>
+      </template>
+      <template v-else>
+        <text class="login-title">找回密码</text>
+        <text class="description">向管理员索取一次性重置码，自助设置新密码。</text>
+        <text class="field-label">手机号</text>
+        <input v-model="resetForm.phone" class="input" type="number" maxlength="11" placeholder="注册时使用的手机号" />
+        <text class="field-label">重置码</text>
+        <input v-model="resetForm.code" class="input" maxlength="24" placeholder="管理员发放的一次性重置码" />
+        <text class="field-label">新密码</text>
+        <input v-model="resetForm.password" class="input" maxlength="64" password placeholder="12 至 64 位" />
+        <text class="field-label">确认新密码</text>
+        <input v-model="resetForm.confirmation" class="input" maxlength="64" password placeholder="再输入一次" @confirm="resetPassword" />
+        <button class="mf-btn login-button" :loading="submitting" :disabled="submitting" @click="resetPassword">设置新密码</button>
+        <text class="login-note">重置码仅一次有效 · 设置后需重新登录</text>
+      </template>
     </view>
   </view>
 
@@ -95,7 +149,7 @@ onShow(load);
     <view class="brandbar">
       <text class="wordmark">一起<text class="brand-caption">家庭档案</text></text>
       <view class="brand-right">
-        <view class="date-pill"><text class="date-main">{{ dateText }}</text><text class="date-sub">{{ weekText }}</text></view>
+        <view class="date-pill"><text class="date-main">{{ clock.dateText }}</text><text class="date-sub">{{ clock.weekText }}</text></view>
         <text class="pill-entry" @click="changingPassword = !changingPassword">修改密码</text>
         <text class="call-entry" @click="logout">退出</text>
       </view>
@@ -176,6 +230,9 @@ onShow(load);
 .hill{position:absolute;bottom:-30px;left:8px;right:8px;height:28px;border-radius:0;border-top:1.5px solid #4F7DC6;background:transparent}
 .login{padding:32px 30px;border-radius:30px;background:rgba(255,255,255,.54);border:1px solid rgba(255,255,255,.8);backdrop-filter:blur(20px)}
 .login .eyebrow{color:var(--c-primary);font-weight:640}
+.auth-tabs{display:flex;gap:18px;margin:10px 0 4px;border-bottom:1px solid var(--c-glass-line)}
+.auth-tab{padding-bottom:8px;font-size:15px;letter-spacing:2px;color:var(--c-muted);border-bottom:2px solid transparent}
+.auth-tab.on{color:var(--c-primary);font-weight:650;border-bottom-color:var(--c-primary)}
 .login-title{display:block;font-family:var(--font-display);font-size:26px;font-weight:500;margin:10px 0 8px;color:var(--c-ink);letter-spacing:.12em}
 .login-button{width:100%;margin-top:8px}
 .login-note{display:block;margin-top:18px;text-align:center;font-size:11px;color:var(--c-muted)}

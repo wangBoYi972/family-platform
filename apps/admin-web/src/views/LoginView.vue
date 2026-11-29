@@ -1,37 +1,60 @@
 <script setup>
-import { ref } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
-import { login, register } from "../api/auth";
+import { login, register, confirmReset } from "../api/auth";
 import BrandMark from "../components/BrandMark.vue";
 
 const emit = defineEmits(["authenticated"]);
-const form = ref({ phone: "", password: "" });
-const registerForm = ref({ phone: "", inviteCode: "", password: "", confirmation: "", displayName: "" });
-const mode = ref("login");
+const mode = ref("login"); // login | register | reset
 const submitting = ref(false);
 
-function validPassword(password) {
-  return password.length >= 12 && password.length <= 64 && new TextEncoder().encode(password).length <= 72;
+const form = ref({ phone: "", password: "" });
+const registerForm = ref({ phone: "", inviteCode: "", password: "", confirmation: "", displayName: "" });
+const resetForm = ref({ phone: "", code: "", password: "", confirmation: "" });
+
+/** 字段级错误：提交与失焦时写入具体字段，让用户一眼看到错在哪里，而不是只弹一个顶部提示。 */
+const errors = reactive({ login: {}, register: {}, reset: {} });
+function clearErrors(kind) { errors[kind] = {}; }
+const PHONE_RE = /^1\d{10}$/;
+function passwordIssues(password) {
+  const issues = [];
+  if (password.length < 12 || password.length > 64) issues.push("12 至 64 个字符");
+  if (new TextEncoder().encode(password).length > 72) issues.push("中文密码不超过 72 字节");
+  return issues;
 }
+const passwordRules = computed(() => {
+  const password = mode.value === "register" ? registerForm.value.password : resetForm.value.password;
+  const issues = passwordIssues(password);
+  return [
+    { label: "12–64 个字符", ok: password.length >= 12 && password.length <= 64 },
+    { label: "不超过 72 字节", ok: !issues.includes("中文密码不超过 72 字节"), show: password.length > 0 },
+    { label: "两次输入一致", ok: !!password && password === (mode.value === "register" ? registerForm.value.confirmation : resetForm.value.confirmation), show: !!(mode.value === "register" ? registerForm.value.confirmation : resetForm.value.confirmation) }
+  ];
+});
+
 function switchMode(next) {
   if (mode.value === next) return;
   mode.value = next;
+  clearErrors("login"); clearErrors("register"); clearErrors("reset");
   registerForm.value = { phone: "", inviteCode: "", password: "", confirmation: "", displayName: "" };
+  resetForm.value = { phone: "", code: "", password: "", confirmation: "" };
 }
+watch(() => form.value.phone, () => { delete errors.login.phone; });
+watch(() => form.value.password, () => { delete errors.login.password; });
 
 async function submit() {
   if (submitting.value) return;
-  if (!/^1\d{10}$/.test(form.value.phone) || !form.value.password) {
-    ElMessage.warning("请输入正确的手机号和密码");
-    return;
-  }
+  clearErrors("login");
+  if (!PHONE_RE.test(form.value.phone)) errors.login.phone = "请输入 11 位手机号";
+  if (!form.value.password) errors.login.password = "请输入密码";
+  if (Object.keys(errors.login).length) return;
   submitting.value = true;
   try {
     await login(form.value);
     form.value.password = "";
     emit("authenticated");
   } catch (error) {
-    ElMessage.error(error.message || "登录失败");
+    errors.login.password = error.message || "登录失败，请检查手机号与密码";
   } finally {
     submitting.value = false;
   }
@@ -39,11 +62,14 @@ async function submit() {
 
 async function submitRegister() {
   if (submitting.value) return;
+  clearErrors("register");
   const body = registerForm.value;
-  if (!/^1\d{10}$/.test(body.phone)) return ElMessage.warning("请输入正确的手机号");
-  if (!body.inviteCode.trim()) return ElMessage.warning("注册必须填写管理员发放的邀请码");
-  if (!validPassword(body.password)) return ElMessage.warning("密码需要 12 至 64 位，且不超过 72 字节");
-  if (body.password !== body.confirmation) return ElMessage.warning("两次输入的密码不一致");
+  if (!PHONE_RE.test(body.phone)) errors.register.phone = "请输入 11 位手机号";
+  if (!body.inviteCode.trim()) errors.register.inviteCode = "请填写管理员发放的邀请码";
+  const issues = passwordIssues(body.password);
+  if (issues.length) errors.register.password = "密码需满足：" + issues.join("、");
+  if (body.password !== body.confirmation) errors.register.confirmation = "两次输入的密码不一致";
+  if (Object.keys(errors.register).length) return;
   submitting.value = true;
   try {
     await register({
@@ -57,7 +83,30 @@ async function submitRegister() {
     ElMessage.success("注册成功，已自动进入");
     emit("authenticated");
   } catch (error) {
-    ElMessage.error(error.message || "注册失败");
+    errors.register.inviteCode = error.message || "注册失败，请检查邀请码";
+  } finally {
+    submitting.value = false;
+  }
+}
+
+/** 凭手机号 + 管理员发放的一次性重置码自助设置新密码。 */
+async function submitResetConfirm() {
+  if (submitting.value) return;
+  clearErrors("reset");
+  if (!PHONE_RE.test(resetForm.value.phone)) errors.reset.phone = "请输入 11 位手机号";
+  if (!resetForm.value.code.trim()) errors.reset.code = "请输入管理员发放的重置码";
+  const issues = passwordIssues(resetForm.value.password);
+  if (issues.length) errors.reset.password = "密码需满足：" + issues.join("、");
+  if (resetForm.value.password !== resetForm.value.confirmation) errors.reset.confirmation = "两次输入的密码不一致";
+  if (Object.keys(errors.reset).length) return;
+  submitting.value = true;
+  try {
+    await confirmReset({ phone: resetForm.value.phone, code: resetForm.value.code.trim().toUpperCase(), password: resetForm.value.password });
+    mode.value = "login";
+    resetForm.value = { phone: "", code: "", password: "", confirmation: "" };
+    ElMessage.success("密码已重置，请用新密码登录");
+  } catch (error) {
+    errors.reset.code = error.message || "重置失败，请检查手机号与重置码";
   } finally {
     submitting.value = false;
   }
@@ -67,17 +116,89 @@ async function submitRegister() {
 <template>
   <main class="login-shell">
     <section class="book mf-rise">
-      <!-- 左：扉页 -->
+      <!-- 右：登记（表单优先，窄屏时排在最前） -->
+      <section class="page page--right">
+        <div class="mobile-brand"><BrandMark :size="20" /><strong>一起 · 家庭空间</strong></div>
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" :class="{ on: mode === 'login' }" :aria-selected="mode === 'login'" @click="switchMode('login')">登录</button>
+          <button type="button" role="tab" :class="{ on: mode === 'register' }" :aria-selected="mode === 'register'" @click="switchMode('register')">注册</button>
+          <button type="button" role="tab" :class="{ on: mode === 'reset' }" :aria-selected="mode === 'reset'" @click="switchMode('reset')">找回密码</button>
+        </div>
+        <h2>{{ mode === "login" ? "登 录" : mode === "register" ? "注 册" : "找回密码" }}</h2>
+        <p class="hint">
+          {{ mode === "login" ? "用管理员给你开的账号进来。" : mode === "register" ? "向管理员要一枚邀请码，填进来才能开账号。" : "向管理员申请一次性重置码，自助设置新密码。" }}
+        </p>
+
+        <!-- 登录 -->
+        <el-form v-if="mode === 'login'" label-position="top" @submit.prevent="submit">
+          <el-form-item label="手机号" :error="errors.login.phone">
+            <el-input v-model="form.phone" inputmode="tel" autocomplete="username" maxlength="11" placeholder="11 位手机号" />
+          </el-form-item>
+          <el-form-item label="密码" :error="errors.login.password">
+            <el-input v-model="form.password" type="password" show-password autocomplete="current-password" maxlength="64" placeholder="账号密码" />
+          </el-form-item>
+          <el-button native-type="submit" type="primary" :loading="submitting" class="submit-button">进入</el-button>
+        </el-form>
+
+        <!-- 注册 -->
+        <el-form v-else-if="mode === 'register'" label-position="top" @submit.prevent="submitRegister">
+          <el-form-item label="邀请码" required :error="errors.register.inviteCode">
+            <el-input v-model="registerForm.inviteCode" maxlength="24" placeholder="如 FAM-7K2M-QX4P" />
+          </el-form-item>
+          <el-form-item label="手机号" required :error="errors.register.phone">
+            <el-input v-model="registerForm.phone" inputmode="tel" autocomplete="username" maxlength="11" placeholder="11 位手机号" />
+          </el-form-item>
+          <el-form-item label="昵称">
+            <el-input v-model="registerForm.displayName" maxlength="32" placeholder="选填，默认「家庭成员」" />
+          </el-form-item>
+          <el-form-item label="密码" required :error="errors.register.password">
+            <el-input v-model="registerForm.password" type="password" show-password autocomplete="new-password" maxlength="64" placeholder="12 至 64 位" />
+          </el-form-item>
+          <el-form-item label="确认密码" required :error="errors.register.confirmation">
+            <el-input v-model="registerForm.confirmation" type="password" show-password autocomplete="new-password" maxlength="64" placeholder="再输一次" />
+          </el-form-item>
+          <ul class="password-rules">
+            <li v-for="rule in passwordRules" :key="rule.label" v-show="rule.show !== false" :class="{ ok: rule.ok }">
+              <span>{{ rule.ok ? "✓" : "○" }}</span>{{ rule.label }}
+            </li>
+          </ul>
+          <el-button native-type="submit" type="primary" :loading="submitting" class="submit-button">注册并进入</el-button>
+        </el-form>
+
+        <!-- 找回密码 -->
+        <el-form v-else label-position="top" @submit.prevent="submitResetConfirm">
+          <el-form-item label="手机号" :error="errors.reset.phone">
+            <el-input v-model="resetForm.phone" inputmode="tel" autocomplete="username" maxlength="11" placeholder="注册时使用的手机号" />
+          </el-form-item>
+          <el-form-item label="重置码" :error="errors.reset.code">
+            <el-input v-model="resetForm.code" maxlength="24" placeholder="管理员发放的一次性重置码" />
+          </el-form-item>
+          <el-form-item label="新密码" :error="errors.reset.password">
+            <el-input v-model="resetForm.password" type="password" show-password autocomplete="new-password" maxlength="64" placeholder="12 至 64 位" />
+          </el-form-item>
+          <el-form-item label="确认新密码" :error="errors.reset.confirmation">
+            <el-input v-model="resetForm.confirmation" type="password" show-password autocomplete="new-password" maxlength="64" placeholder="再输一次" />
+          </el-form-item>
+          <ul class="password-rules">
+            <li v-for="rule in passwordRules" :key="rule.label" v-show="rule.show !== false" :class="{ ok: rule.ok }">
+              <span>{{ rule.ok ? "✓" : "○" }}</span>{{ rule.label }}
+            </li>
+          </ul>
+          <el-button native-type="submit" type="primary" :loading="submitting" class="submit-button">设置新密码</el-button>
+        </el-form>
+        <small>{{ mode === "login" ? "仅限家庭成员 · 注册请向管理员索取邀请码" : mode === "register" ? "邀请码由管理员发放，只可用一次，错码无法注册" : "重置码由管理员发放，仅一次有效；设置新密码后所有设备需重新登录" }}</small>
+      </section>
+
+      <!-- 左：品牌故事（窄屏时移到表单之后） -->
       <aside class="page page--left">
         <header class="brand">
           <BrandMark :size="26" class="brand-glyph" />
-          <strong>把时间，留给家人</strong>
+          <strong>一起 · 家庭空间</strong>
         </header>
-
         <div class="copy">
           <span class="stamp">家 庭 簿 · 扉 页</span>
           <h1>家里的事，<br />记在<em class="circled">同一个本子</em>上。</h1>
-          <p class="sub">日程、相册、档案——全家的零碎事，摊开就在这一页。</p>
+          <p class="sub">把时间，留给家人。日程、相册、档案——全家的零碎事，摊开就在这一页。</p>
         </div>
 
         <!-- 手绘线稿：一栋小房子 -->
@@ -103,44 +224,6 @@ async function submitRegister() {
           <li><i>叁</i><span class="item">成员与档案</span><span class="dots"></span><em>只给自家人</em></li>
         </ul>
       </aside>
-
-      <!-- 右：登记 -->
-      <section class="page page--right">
-        <div class="tabs" role="tablist">
-          <button type="button" role="tab" :class="{ on: mode === 'login' }" :aria-selected="mode === 'login'" @click="switchMode('login')">登录</button>
-          <button type="button" role="tab" :class="{ on: mode === 'register' }" :aria-selected="mode === 'register'" @click="switchMode('register')">注册</button>
-        </div>
-        <h2>{{ mode === "login" ? "登 录" : "注 册" }}</h2>
-        <p class="hint">{{ mode === "login" ? "用管理员给你开的账号进来。" : "向管理员要一枚邀请码，填进来才能开账号。" }}</p>
-        <el-form v-if="mode === 'login'" label-position="top" @submit.prevent="submit">
-          <el-form-item label="手机号">
-            <el-input v-model="form.phone" inputmode="tel" autocomplete="username" maxlength="11" placeholder="白名单手机号" />
-          </el-form-item>
-          <el-form-item label="密码">
-            <el-input v-model="form.password" type="password" show-password autocomplete="current-password" maxlength="64" placeholder="账号密码" />
-          </el-form-item>
-          <el-button native-type="submit" type="primary" :loading="submitting" class="submit-button">进入</el-button>
-        </el-form>
-        <el-form v-else label-position="top" @submit.prevent="submitRegister">
-          <el-form-item label="邀请码" required>
-            <el-input v-model="registerForm.inviteCode" maxlength="24" placeholder="如 FAM-7K2M-QX4P" />
-          </el-form-item>
-          <el-form-item label="手机号" required>
-            <el-input v-model="registerForm.phone" inputmode="tel" autocomplete="username" maxlength="11" placeholder="11 位手机号" />
-          </el-form-item>
-          <el-form-item label="昵称">
-            <el-input v-model="registerForm.displayName" maxlength="32" placeholder="选填，默认「家庭成员」" />
-          </el-form-item>
-          <el-form-item label="密码" required>
-            <el-input v-model="registerForm.password" type="password" show-password autocomplete="new-password" maxlength="64" placeholder="12 至 64 位" />
-          </el-form-item>
-          <el-form-item label="确认密码" required>
-            <el-input v-model="registerForm.confirmation" type="password" show-password autocomplete="new-password" maxlength="64" placeholder="再输一次" />
-          </el-form-item>
-          <el-button native-type="submit" type="primary" :loading="submitting" class="submit-button">注册并进入</el-button>
-        </el-form>
-        <small>{{ mode === "login" ? "仅限家庭成员 · 注册请向管理员索取邀请码" : "邀请码由管理员发放，只可用一次，错码无法注册" }}</small>
-      </section>
     </section>
   </main>
 </template>
@@ -185,6 +268,7 @@ async function submitRegister() {
   letter-spacing: 0.02em;
 }
 .brand-glyph { color: var(--c-primary-deep); }
+.mobile-brand { display: none; }
 
 /* 印章式小标签 */
 .stamp {
@@ -286,8 +370,8 @@ async function submitRegister() {
   color: var(--c-ink);
 }
 .hint { margin: 0 0 26px; color: var(--c-muted); font-size: 13px; line-height: 1.7; }
-/* 登录 / 注册切换：账本页签 */
-.tabs { display: flex; gap: 8px; margin-bottom: 20px; }
+/* 登录 / 注册 / 找回密码切换：账本页签 */
+.tabs { display: flex; gap: 8px; margin-bottom: 20px; flex-wrap: wrap; }
 .tabs button {
   appearance: none; cursor: pointer;
   padding: 8px 18px; font-size: 14px; letter-spacing: 0.08em; color: #4F7DC6;
@@ -305,6 +389,11 @@ async function submitRegister() {
   letter-spacing: 0.2em;
   border-radius: 30px;
 }
+.back-link { width: 100%; margin-top: 4px; }
+.password-rules { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.password-rules li { font-size: 12px; color: var(--c-muted); }
+.password-rules li.ok { color: #5f8f74; }
+.password-rules li span { display: inline-block; width: 14px; }
 .page--right > small {
   display: block;
   margin-top: 22px;
@@ -317,23 +406,13 @@ async function submitRegister() {
 @media (max-width: 900px) {
   .login-shell { padding: 24px 14px; }
   .book { grid-template-columns: 1fr; }
-  .page--left { padding: 26px 24px 22px; }
+  /* 表单优先：登录/注册表单排在首屏，品牌故事移到其后并压缩。 */
+  .page--right { order: 1; padding: 26px 24px 30px; border-left: 0; border-radius: var(--liquid-radius) var(--liquid-radius) 0 0; }
+  .page--left { order: 2; min-height: 0; padding: 24px; border-radius: 0 0 var(--liquid-radius) var(--liquid-radius); }
+  .mobile-brand { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; font-size: 15px; color: var(--c-ink); }
   .stamp { margin-top: 22px; }
   .copy h1 { font-size: 29px; }
-  .sketch { width: 190px; margin-top: 8px; }
-  .page--right { padding: 26px 24px 30px; border-left: 0; }
-  .page--right::before {
-    left: 0;
-    right: 0;
-    top: -3.5px;
-    bottom: auto;
-    width: auto;
-    height: 6px;
-    background: repeating-linear-gradient(
-      90deg,
-      transparent 0 14px,
-      rgba(79, 125, 198, 0.28) 14px 16.5px
-    );
-  }
+  .sketch { display: none; }
+  .ledger { margin-top: 18px; }
 }
 </style>

@@ -162,7 +162,7 @@ onMounted(() => { load(); loadMembers(); });
             <el-input v-model="keyword" clearable placeholder="搜索任务或负责人" aria-label="搜索任务或负责人" />
             <el-select v-model="statusFilter" aria-label="任务状态"><el-option label="全部" value="ALL" /><el-option label="待开始" value="TODO" /><el-option label="进行中" value="IN_PROGRESS" /><el-option label="已完成" value="COMPLETED" /><el-option label="已逾期" value="OVERDUE" /></el-select>
           </div>
-          <p class="list-note">按状态与负责人在服务端筛选，共 {{ stats.total }} 条任务，每页 {{ PAGE_SIZE }} 条。</p>
+          <p class="list-note">找到 {{ stats.total }} 项家庭安排</p>
           <el-empty v-if="!loading && !loadError && !tasks.length" :description="stats.total ? '没有符合条件的任务' : '还没有任务，请先创建家庭安排'" />
           <el-table v-else :data="tasks" class="task-table">
             <el-table-column prop="title" label="事项" min-width="260" />
@@ -192,7 +192,7 @@ onMounted(() => { load(); loadMembers(); });
 .page-heading,.section-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:24px}
 .eyebrow{margin:0 0 14px;color:var(--c-primary);font-family:var(--font-display);font-size:15px;letter-spacing:.24em}
 .page-heading h1,.section-heading h2{margin:0;font-weight:500;letter-spacing:.03em}
-.page-heading h1{font-size:52px}
+.page-heading h1{font-size:40px}
 .section-heading h2{font-size:32px}
 .subtitle{margin:18px 0 0;color:var(--c-ink-2);font-size:16px;line-height:1.8}
 .create-button{border-radius:30px;padding:0 22px;height:46px;font-weight:500;letter-spacing:.08em}

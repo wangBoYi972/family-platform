@@ -12,6 +12,9 @@ export async function logout() {
   await request('/auth/logout', { method: 'POST' });
   clearSession();
 }
+/** 找回密码：匿名用手机号 + 管理员发放的一次性重置码自助设置新密码。 */
+export const confirmReset = body =>
+  request('/auth/password-reset-confirm', { method: 'POST', data: body, authenticated: false });
 export const getProfile = () => request('/users/me');
 export const getSession = () => request('/auth/session');
 export async function changePassword(body) {

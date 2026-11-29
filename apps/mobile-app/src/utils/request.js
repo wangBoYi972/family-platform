@@ -18,6 +18,7 @@ export const loadAudioUrl = client.loadAudioUrl;
 export const loadFileUrl = client.loadFileUrl;
 export const login = client.login;
 export const register = client.register;
+export const confirmReset = client.confirmReset;
 /** AI 家庭助手流式对话（SSE），见 apps/shared/ai-client.mjs。 */
 export const aiChat = createAiClient({ uni: uniApi, baseUrl }).streamChat;
 

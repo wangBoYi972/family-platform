@@ -92,9 +92,13 @@ public class ServiceSecurity implements WebMvcConfigurer {
                                         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "服务间令牌无效");
                                     return true;
                                 }
-                                // 登录与开放注册是匿名入口；注册的安全边界由邀请码保证。
+                                // 登录、开放注册、找回密码确认是匿名入口；安全边界分别由邀请码 / 一次性重置码保证。
                                 if ("POST".equals(request.getMethod())
-                                        && Set.of("/api/auth/login", "/api/auth/password-login", "/api/auth/register")
+                                        && Set.of(
+                                                        "/api/auth/login",
+                                                        "/api/auth/password-login",
+                                                        "/api/auth/register",
+                                                        "/api/auth/password-reset-confirm")
                                                 .contains(path)) return true;
                                 String bearer = request.getHeader("Authorization");
                                 SessionPrincipal principal;

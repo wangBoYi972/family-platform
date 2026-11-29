@@ -356,7 +356,7 @@ defineExpose({ load, sync });
         <view class="picker">{{ selectedPayerName }}</view>
       </picker>
     </view>
-    <input v-model="keyword" class="input" placeholder="搜索备注或分类（服务端筛选）" />
+    <input v-model="keyword" class="input" placeholder="搜索备注或分类" />
 
     <view v-if="errorMessage" class="error"><text>{{ errorMessage }}</text><button size="mini" @click="load">重新加载</button></view>
     <view v-else-if="loading" class="empty">加载中…</view>

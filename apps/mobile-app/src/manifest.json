@@ -1,10 +1,10 @@
 {
-  "name": "家庭综合平台",
+  "name": "一起 · 家庭空间",
   "appid": "__UNI__FAMILY_MOBILE_APP",
-  "description": "家庭综合平台",
+  "description": "把时间，留给家人。一起安排生活里的小事，收藏每一个值得记住的日常。",
   "versionName": "0.1.0",
   "versionCode": "1",
-  "h5": { "title": "家庭综合平台" },
+  "h5": { "title": "一起 · 家庭空间" },
   "uniStatistics": { "enable": false },
   "app-plus": {
     "distribute": {

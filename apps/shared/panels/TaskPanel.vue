@@ -161,7 +161,7 @@ defineExpose({ load, sync: refreshListInPlace });
       <button class="primary" :loading="saving" :disabled="saving" @click="submitTask">{{ isEditing ? "保存修改" : "创建任务" }}</button>
       <button v-if="isEditing" size="mini" :disabled="saving" @click="closeForm">取消编辑</button>
     </view>
-    <input v-model="keyword" class="input" placeholder="搜索任务或负责人（服务端筛选）" />
+    <input v-model="keyword" class="input" placeholder="搜索任务或负责人" />
     <view class="filters"><button v-for="item in filters" :key="item.value" size="mini" :class="{ selected: status === item.value }" @click="status = item.value">{{ item.label }}</button></view>
     <view v-if="errorMessage" class="error"><text>{{ errorMessage }}</text><button size="mini" @click="load">重新加载</button></view>
     <view v-else-if="loading" class="empty">加载中…</view>

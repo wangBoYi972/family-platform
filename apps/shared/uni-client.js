@@ -152,5 +152,9 @@ export function createUniClient({ uni, baseUrl, storageKey = "family_access_toke
   const register = data =>
     request("/auth/register", { method: "POST", data, authenticated: false, header: { "Content-Type": "application/json" } });
 
-  return { request, upload, uploadBlob, loadImageUrl, loadAudioUrl, loadFileUrl, login, register };
+  /** 找回密码：手机号 + 管理员发放的一次性重置码自助设置新密码。 */
+  const confirmReset = data =>
+    request("/auth/password-reset-confirm", { method: "POST", data, authenticated: false, header: { "Content-Type": "application/json" } });
+
+  return { request, upload, uploadBlob, loadImageUrl, loadAudioUrl, loadFileUrl, login, register, confirmReset };
 }

@@ -167,7 +167,7 @@ onMounted(load);
       <view class="metric"><text class="figure">{{ formatSize(totalSize) }}</text><text class="caption">占用空间</text></view>
     </view>
     <text v-if="keyword" class="scope-note">搜索「{{ keyword }}」的结果，<text class="do" @click="clearSearch">清除</text></text>
-    <text v-else-if="!exhausted && files.length" class="scope-note">统计基于已加载的 {{ files.length }} 个文件，加载更多后同步更新</text>
+    <text v-else-if="!exhausted && files.length" class="scope-note">已显示 {{ files.length }} 个文件，加载更多后同步更新</text>
 
     <view class="actions">
       <view class="field">

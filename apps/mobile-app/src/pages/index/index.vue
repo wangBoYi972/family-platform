@@ -1,11 +1,12 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { subscribeSessionEnded } from "@shared/session-events.mjs";
-import { login, request } from "../../utils/request";
+import { login, confirmReset, request } from "../../utils/request";
 import { localDate } from "@shared/tasks.mjs";
 import { anniversariesToday, remindDoneKey, remindText } from "@shared/anniversary-remind.mjs";
 import { familyToday, healthRemindDoneKey, healthRemindText, pendingDoses, todayFollowUps } from "@shared/health-schedule.mjs";
 // 面板与家庭端共用同一份实现（apps/shared/panels），移动端不再维护自己的简化版列表。
+import TodayOverview from "@shared/panels/TodayOverview.vue";
 import TaskPanel from "@shared/panels/TaskPanel.vue";
 import LedgerPanel from "@shared/panels/LedgerPanel.vue";
 import CalendarPanel from "@shared/panels/CalendarPanel.vue";
@@ -32,34 +33,40 @@ import { sumUnread } from "@shared/unread.mjs";
 /** 后端会发哪些领域事件，这里就认识哪些主题；新事件类型上来先加进这个集合。 */
 const KNOWN_TOPICS = new Set(["task", "file", "notice", "dynamic", "album", "archive", "calendar", "anniversary", "member", "ledger"]);
 
-// 手机端主 tab 沿用现有横向滚动；账本是独立入口，不塞进「我的家」子标签。
-// 家居对全体家庭成员开放，和家庭端一样是主 tab。
-const TABS = ["任务", "账本", "日程", "家庭圈", "消息", "家居", "我的家"];
+// 五个语义分组 tab：首屏「今天」聚合待办/纪念日/家庭数据，手机屏不再塞满七个入口。
+// 账本、日程、家居并入「我的家」子标签，用药复诊提升为独立子标签（老人场景高频）。
+const TABS = ["今天", "任务", "家庭圈", "消息", "我的家"];
 const SUB_TABS = {
-  日程: ["家庭日历", "纪念日"],
   家庭圈: ["动态", "相册", "时光轴"],
-  我的家: ["公告", "文件", "档案", "用药复诊", "成员", "设置"]
+  我的家: ["家庭日历", "纪念日", "账本", "家居", "用药复诊", "公告", "文件", "档案", "成员", "设置"]
 };
-const subTab = ref({ 日程: "家庭日历", 家庭圈: "动态", 我的家: "公告" });
-// 与家庭端同一套文案与图标，换端只换承载布局，不换说话方式。
-const TITLES = { 任务: "小事一起做", 账本: "一起把钱算清楚", 日程: "给相聚，留一点时间", 家庭圈: "收藏生活的闪光", 消息: "随时说说话", 家居: "智能家居", 我的家: "我们的一家" };
-const NAV_ICONS = { 任务: "✓", 账本: "¥", 日程: "▦", 家庭圈: "▧", 消息: "◍", 家居: "◈", 我的家: "⌂" };
-const now = new Date();
-const dateText = `${now.getMonth() + 1} 月 ${now.getDate()} 日`;
-const weekText = "周" + "日一二三四五六"[now.getDay()];
-const hour = now.getHours();
-const greeting = hour < 6 ? "夜深了" : hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
+const subTab = ref({ 家庭圈: "动态", 我的家: "家庭日历" });
+const TITLES = { 今天: "家人在一起，就很好", 任务: "小事一起做", 家庭圈: "收藏生活的闪光", 消息: "随时说说话", 我的家: "我们的一家" };
+const NAV_ICONS = { 今天: "⌂", 任务: "✓", 家庭圈: "▧", 消息: "◍", 我的家: "◈" };
+// 日期与问候随真实时间刷新（常开设备跨零点不会停在昨天）。
+const clock = reactive({ dateText: "", weekText: "", greeting: "" });
+function refreshClock() {
+  const now = new Date();
+  clock.dateText = `${now.getMonth() + 1} 月 ${now.getDate()} 日`;
+  clock.weekText = "周" + "日一二三四五六"[now.getDay()];
+  const hour = now.getHours();
+  clock.greeting = hour < 6 ? "夜深了" : hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
+}
+refreshClock();
+let clockTimer = null;
 /** 主 tab 或子标签变化时换 key，让内容区重播一次入场动画。 */
 const paneKey = computed(() => [tab.value, subTab.value[tab.value] || ""].join("|"));
 
-const taskPanel = ref(null), ledgerPanel = ref(null), dynamicsPanel = ref(null), noticesPanel = ref(null), callPanel = ref(null), callHistoryPanel = ref(null), searchBox = ref(null);
+const todayPanel = ref(null), taskPanel = ref(null), ledgerPanel = ref(null), dynamicsPanel = ref(null), noticesPanel = ref(null), callPanel = ref(null), callHistoryPanel = ref(null), searchBox = ref(null);
 const calendarPanel = ref(null), anniversaryPanel = ref(null), albumsPanel = ref(null), timelinePanel = ref(null);
 const filesPanel = ref(null), archivePanel = ref(null), healthPanel = ref(null), membersPanel = ref(null), chatPanel = ref(null), iotPanel = ref(null);
 
 function openCall() { callPanel.value?.openDial(); }
 function openCallHistory() { callHistoryPanel.value?.open(); }
 const phone = ref(""), password = ref(""), token = ref(uni.getStorageSync("family_access_token"));
-const tab = ref("任务"), submitting = ref(false);
+const loginMode = ref("login"); // login | reset
+const resetForm = ref({ phone: "", code: "", password: "", confirmation: "" });
+const tab = ref("今天"), submitting = ref(false);
 const unread = ref(0), chatPeer = ref(null);
 const changingPassword = ref(false), currentPassword = ref(""), newPassword = ref(""), confirmation = ref("");
 
@@ -71,6 +78,7 @@ const changingPassword = ref(false), currentPassword = ref(""), newPassword = re
 const socketOpen = ref(false);
 /** 每个面板关心哪些主题。 */
 const refreshMap = [
+  { ref: todayPanel, topics: ["task", "calendar", "dynamic", "member"] },
   { ref: calendarPanel, topics: ["calendar"] },
   { ref: anniversaryPanel, topics: ["anniversary"] },
   { ref: taskPanel, topics: ["task"] },
@@ -147,8 +155,14 @@ async function checkHealth() {
     uni.showModal({ title: "今日健康提醒", content: healthRemindText({ medicines, visits: followUps }), showCancel: false, confirmText: "知道了" });
   } catch { /* 提醒失败静默 */ }
 }
-onMounted(() => { if (token.value) { familySocket.connect(); refreshUnread(); bindWxSession(request).catch(() => {}); checkAnniversary(); checkHealth(); } });
-onUnmounted(() => { familySocket.close(); unsubscribeSession(); });
+onMounted(() => {
+  clockTimer = setInterval(refreshClock, 60_000);
+  if (token.value) { familySocket.connect(); refreshUnread(); bindWxSession(request).catch(() => {}); checkAnniversary(); checkHealth(); }
+});
+onUnmounted(() => {
+  if (clockTimer) clearInterval(clockTimer);
+  familySocket.close(); unsubscribeSession();
+});
 watch(token, value => {
   if (value) { familySocket.connect(); refreshUnread(); bindWxSession(request).catch(() => {}); checkAnniversary(); checkHealth(); }
   else { familySocket.close(); unread.value = 0; }
@@ -158,7 +172,7 @@ function switchTab(name) { tab.value = name; }
 function switchSub(name) { subTab.value = { ...subTab.value, [tab.value]: name }; }
 /** 共享面板（全局搜索、纪念日倒计时）只上报数据源 key，映射表与家庭端一起放在 apps/shared/navigation.mjs。 */
 function openTarget(target) {
-  const next = resolveNavTarget(MOBILE_NAV_TARGETS, target, { tab: "任务" });
+  const next = resolveNavTarget(MOBILE_NAV_TARGETS, target, { tab: "今天" });
   tab.value = next.tab;
   if (next.sub) subTab.value = { ...subTab.value, [next.tab]: next.sub };
 }
@@ -196,6 +210,24 @@ function clearSession() {
 }
 // 任意请求报 401 统一退回登录态，退出时退订
 const unsubscribeSession = subscribeSessionEnded(clearSession);
+/** 凭手机号 + 管理员发放的一次性重置码自助设置新密码。 */
+async function resetPassword() {
+  if (submitting.value) return;
+  const body = resetForm.value;
+  if (!/^1[0-9]{10}$/.test(body.phone)) return uni.showToast({ title: "请输入正确手机号", icon: "none" });
+  if (!body.code.trim()) return uni.showToast({ title: "请输入管理员发放的重置码", icon: "none" });
+  if (body.password.length < 12 || body.password.length > 64) return uni.showToast({ title: "密码需要 12 至 64 位", icon: "none" });
+  if (body.password !== body.confirmation) return uni.showToast({ title: "两次输入的密码不一致", icon: "none" });
+  submitting.value = true;
+  try {
+    await confirmReset({ phone: body.phone, code: body.code.trim().toUpperCase(), password: body.password });
+    loginMode.value = "login";
+    resetForm.value = { phone: "", code: "", password: "", confirmation: "" };
+    uni.showToast({ title: "密码已重置，请用新密码登录", icon: "none" });
+  } catch (error) { report(error); }
+  finally { submitting.value = false; }
+}
+
 async function logout() {
   if (submitting.value) return;
   submitting.value = true;
@@ -231,15 +263,35 @@ async function changePassword() {
       <text class="story-bottom">日程 · 任务 · 账本 · 相册</text>
     </view>
     <view class="login mf-rise" style="--i:2">
-      <text class="eyebrow">{{ greeting }}，欢迎回家</text>
-      <text class="login-title">进入我们的家</text>
-      <text class="description">使用管理员为你开通的家庭账号登录。</text>
-      <text class="field-label">手机号</text>
-      <input v-model="phone" class="input" type="number" maxlength="11" placeholder="请输入手机号" />
-      <text class="field-label">账号密码</text>
-      <input v-model="password" class="input" maxlength="64" password placeholder="请输入密码" @confirm="signIn" />
-      <button class="mf-btn login-button" :loading="submitting" :disabled="submitting" @click="signIn">进入家庭空间</button>
-      <text class="login-note">仅向家庭成员开放 · 让陪伴更近一点</text>
+      <text class="eyebrow">{{ clock.greeting }}，欢迎回家</text>
+      <view class="auth-tabs">
+        <text :class="['auth-tab', { on: loginMode === 'login' }]" @click="loginMode = 'login'">登录</text>
+        <text :class="['auth-tab', { on: loginMode === 'reset' }]" @click="loginMode = 'reset'">找回密码</text>
+      </view>
+      <template v-if="loginMode === 'login'">
+        <text class="login-title">进入我们的家</text>
+        <text class="description">使用管理员为你开通的家庭账号登录。</text>
+        <text class="field-label">手机号</text>
+        <input v-model="phone" class="input" type="number" maxlength="11" placeholder="请输入手机号" />
+        <text class="field-label">账号密码</text>
+        <input v-model="password" class="input" maxlength="64" password placeholder="请输入密码" @confirm="signIn" />
+        <button class="mf-btn login-button" :loading="submitting" :disabled="submitting" @click="signIn">进入家庭空间</button>
+        <text class="login-note">仅向家庭成员开放 · 让陪伴更近一点</text>
+      </template>
+      <template v-else>
+        <text class="login-title">找回密码</text>
+        <text class="description">向管理员索取一次性重置码，自助设置新密码。</text>
+        <text class="field-label">手机号</text>
+        <input v-model="resetForm.phone" class="input" type="number" maxlength="11" placeholder="注册时使用的手机号" />
+        <text class="field-label">重置码</text>
+        <input v-model="resetForm.code" class="input" maxlength="24" placeholder="管理员发放的一次性重置码" />
+        <text class="field-label">新密码</text>
+        <input v-model="resetForm.password" class="input" maxlength="64" password placeholder="12 至 64 位" />
+        <text class="field-label">确认新密码</text>
+        <input v-model="resetForm.confirmation" class="input" maxlength="64" password placeholder="再输入一次" @confirm="resetPassword" />
+        <button class="mf-btn login-button" :loading="submitting" :disabled="submitting" @click="resetPassword">设置新密码</button>
+        <text class="login-note">重置码仅一次有效 · 设置后需重新登录</text>
+      </template>
     </view>
   </view>
 
@@ -247,24 +299,19 @@ async function changePassword() {
     <view class="brandbar">
       <text class="wordmark">一起<text class="brand-caption">家庭空间</text></text>
       <view class="brand-right">
-        <view class="date-pill"><text class="date-main">{{ dateText }}</text><text class="date-sub">{{ weekText }}</text></view>
-        <text class="call-entry" @click="openCall">☎ 通话</text>
-        <text class="history-entry" @click="openCallHistory">通话记录</text>
-        <text class="search-entry" @click="openSearch">⌕ 搜索</text>
+        <view class="date-pill"><text class="date-main">{{ clock.dateText }}</text><text class="date-sub">{{ clock.weekText }}</text></view>
+        <text class="call-entry" role="button" tabindex="0" aria-label="发起家庭通话" @click="openCall" @keydown.enter="openCall">☎ 通话</text>
+        <text class="history-entry" role="button" tabindex="0" aria-label="查看通话记录" @click="openCallHistory" @keydown.enter="openCallHistory">通话记录</text>
+        <text class="search-entry" role="button" tabindex="0" aria-label="搜索" @click="openSearch" @keydown.enter="openSearch">⌕ 搜索</text>
       </view>
     </view>
 
     <view class="page-heading"><text class="page-title">{{ TITLES[tab] }}</text></view>
 
     <view :key="paneKey" class="pane">
-      <TaskPanel v-if="tab === '任务'" ref="taskPanel" @session-ended="clearSession" />
-      <LedgerPanel v-else-if="tab === '账本'" ref="ledgerPanel" @session-ended="clearSession" />
+      <TodayOverview v-if="tab === '今天'" ref="todayPanel" @session-ended="clearSession" @go="openTarget" />
 
-      <view v-else-if="tab === '日程'">
-        <view class="subnav"><button v-for="item in SUB_TABS.日程" :key="item" :class="{active: subTab.日程 === item}" @click="switchSub(item)">{{ item }}</button></view>
-        <CalendarPanel v-if="subTab.日程 === '家庭日历'" ref="calendarPanel" @session-ended="clearSession" />
-        <AnniversaryPanel v-else ref="anniversaryPanel" @session-ended="clearSession" @go="openTarget" />
-      </view>
+      <TaskPanel v-else-if="tab === '任务'" ref="taskPanel" @session-ended="clearSession" />
 
       <view v-else-if="tab === '家庭圈'">
         <view class="subnav"><button v-for="item in SUB_TABS.家庭圈" :key="item" :class="{active: subTab.家庭圈 === item}" @click="switchSub(item)">{{ item }}</button></view>
@@ -275,14 +322,16 @@ async function changePassword() {
 
       <ChatPanel v-else-if="tab === '消息'" ref="chatPanel" :peer-id="chatPeer" :poll-ms="socketOpen ? 20000 : 4000" :live="socketOpen" @session-ended="clearSession" @unread-change="unread = $event" @call="openCallWith" @call-history="openCallHistory" @peer-consumed="chatPeer = null" />
 
-      <IotPanel v-else-if="tab === '家居'" ref="iotPanel" @session-ended="clearSession" />
-
       <view v-else>
         <view class="subnav"><button v-for="item in SUB_TABS.我的家" :key="item" :class="{active: subTab.我的家 === item}" @click="switchSub(item)">{{ item }}</button></view>
-        <NoticesPanel v-if="subTab.我的家 === '公告'" ref="noticesPanel" :token="token" />
+        <CalendarPanel v-if="subTab.我的家 === '家庭日历'" ref="calendarPanel" @session-ended="clearSession" />
+        <AnniversaryPanel v-else-if="subTab.我的家 === '纪念日'" ref="anniversaryPanel" @session-ended="clearSession" @go="openTarget" />
+        <LedgerPanel v-else-if="subTab.我的家 === '账本'" ref="ledgerPanel" @session-ended="clearSession" />
+        <IotPanel v-else-if="subTab.我的家 === '家居'" ref="iotPanel" @session-ended="clearSession" />
+        <HealthPanel v-else-if="subTab.我的家 === '用药复诊'" ref="healthPanel" @session-ended="clearSession" />
+        <NoticesPanel v-else-if="subTab.我的家 === '公告'" ref="noticesPanel" :token="token" />
         <FilesPanel v-else-if="subTab.我的家 === '文件'" ref="filesPanel" @session-ended="clearSession" />
         <ArchivePanel v-else-if="subTab.我的家 === '档案'" ref="archivePanel" @session-ended="clearSession" />
-        <HealthPanel v-else-if="subTab.我的家 === '用药复诊'" ref="healthPanel" @session-ended="clearSession" />
         <MembersPanel v-else-if="subTab.我的家 === '成员'" ref="membersPanel" :token="token" @chat="chatWith" />
         <view v-else class="settings mf-card">
           <text class="settings-title">账号与安全</text>
@@ -326,7 +375,7 @@ async function changePassword() {
 .call-entry{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;font-size:12px;line-height:1;letter-spacing:.06em;color:#F4F7FF;background:#4F7DC6;border:1px solid rgba(255,255,255,.8);border-radius:30px;padding:8px 14px;white-space:nowrap}
 .call-entry:active{transform:translateY(1px)}
 .page-heading{padding:28px 0 4px;position:relative}
-.page-title{display:block;font-family:var(--font-display);font-size:52px;font-weight:500;margin-top:8px;letter-spacing:.02em;color:#142B53;line-height:1.3}
+.page-title{display:block;font-family:var(--font-display);font-size:34px;font-weight:500;margin-top:8px;letter-spacing:.02em;color:#142B53;line-height:1.3}
 .page-title::after{content:"";display:block;width:64px;height:2px;margin-top:20px;background:#86BBFF}
 .pane{animation:mf-fade 320ms var(--e-out) both}
 .subnav{display:flex;gap:8px;margin:6px 0 16px;width:fit-content;max-width:100%;overflow-x:auto;background:transparent}
@@ -335,7 +384,7 @@ async function changePassword() {
 .subnav button.active{color:#F4F7FF;background:#4F7DC6;border-color:rgba(255,255,255,.8);box-shadow:0 8px 20px rgba(134,187,255,.45);font-weight:600}
 .subnav button:active{transform:translateY(1px)}
 .navigation{position:fixed;left:16px;right:16px;bottom:12px;z-index:30;display:flex;gap:2px;overflow-x:auto;padding:8px 12px calc(8px + env(safe-area-inset-bottom));background:var(--liquid-surface);border:var(--liquid-outline);border-radius:30px;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);box-shadow:0 10px 30px rgba(134,187,255,.28)}
-.navigation button{position:relative;display:flex;flex:0 0 auto;flex-direction:column;align-items:center;gap:4px;min-width:96px;padding:8px 0;margin:0;border:0;background:none;color:#4F7DC6;font-size:12px;line-height:1.5;letter-spacing:.06em}
+.navigation button{position:relative;display:flex;flex:1 1 0;min-width:0;flex-direction:column;align-items:center;gap:4px;padding:8px 0;margin:0;border:0;background:none;color:#4F7DC6;font-size:12px;line-height:1.5;letter-spacing:.06em}
 .navigation button::after{border:0}
 .navigation button.active{color:#142B53;font-weight:600;background:transparent}
 .navigation button:active{transform:none}
@@ -360,6 +409,9 @@ async function changePassword() {
 .hill{position:absolute;bottom:-30px;left:8px;right:8px;height:28px;border-radius:0;border-top:1.5px solid #4F7DC6;background:transparent}
 .login{padding:32px 30px;border-radius:30px;background:rgba(255,255,255,.54);border:1px solid rgba(255,255,255,.8);backdrop-filter:blur(20px)}
 .login .eyebrow{color:var(--c-primary);font-weight:640}
+.auth-tabs{display:flex;gap:18px;margin:10px 0 4px;border-bottom:1px solid var(--c-glass-line)}
+.auth-tab{padding-bottom:8px;font-size:15px;letter-spacing:2px;color:var(--c-muted);border-bottom:2px solid transparent}
+.auth-tab.on{color:var(--c-primary);font-weight:650;border-bottom-color:var(--c-primary)}
 .login-title{display:block;font-family:var(--font-display);font-size:26px;font-weight:500;margin:10px 0 8px;color:var(--c-ink);letter-spacing:.12em}
 .description{display:block;font-size:12px;line-height:1.9;color:var(--c-muted);margin-bottom:22px}
 .field-label{display:block;font-size:11px;color:var(--c-ink-2);margin:0 0 7px 4px;letter-spacing:.5px}

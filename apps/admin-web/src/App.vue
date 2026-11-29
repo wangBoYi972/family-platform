@@ -1,8 +1,9 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from "vue";
+import { ref, reactive, computed, onMounted, onUnmounted } from "vue";
 import { ElMessage } from "element-plus";
-import { getSession, logout } from "./api/auth";
+import { getSession, getProfile, logout } from "./api/auth";
 import { clearSession } from "./api/request";
+import HomeDashboard from "./views/HomeDashboard.vue";
 import AccountView from "./views/AccountView.vue";
 import LoginView from "./views/LoginView.vue";
 import TaskDashboard from "./views/TaskDashboard.vue";
@@ -11,10 +12,13 @@ import AiSettingsView from "./views/AiSettingsView.vue";
 import BrandMark from "./components/BrandMark.vue";
 
 const authenticated = ref(Boolean(localStorage.getItem("family_access_token")));
-const activeView = ref("任务");
+const profile = ref({ displayName: "", householdName: "", role: "" });
+const initial = computed(() => (profile.value.displayName || "家").trim().slice(0, 1));
+const activeView = ref("概览");
 const contentKind = ref("notices");
 const contentKinds = { 成员: "members", 档案: "archives", 通知: "notices", 日历: "calendar" };
 const menus = [
+  { id: "概览", label: "家庭概览" },
   { id: "任务", label: "任务工作台" },
   { id: "成员", label: "家庭成员" },
   { id: "档案", label: "家庭档案" },
@@ -22,16 +26,22 @@ const menus = [
   { id: "日历", label: "家庭日历" },
   { id: "AI助手", label: "AI 家庭助手" }
 ];
-const now = new Date();
-const dateText = `${now.getMonth() + 1} 月 ${now.getDate()} 日`;
-const weekText = "星期" + "日一二三四五六"[now.getDay()];
+// 日期与问候随真实时间刷新：家庭场景常有常开设备，写死在 setup 会隔夜还显示昨天的日期。
+const clock = reactive({ dateText: "", weekText: "" });
+function refreshClock() {
+  const now = new Date();
+  clock.dateText = `${now.getMonth() + 1} 月 ${now.getDate()} 日`;
+  clock.weekText = "星期" + "日一二三四五六"[now.getDay()];
+}
+refreshClock();
+let clockTimer = null;
 function navigate(view) {
-  activeView.value = view === "概览" || view === "任务" ? "任务" : view;
+  activeView.value = view;
   contentKind.value = contentKinds[view] || "notices";
 }
 
 function handleAuthenticated() {
-  activeView.value = "任务";
+  activeView.value = "概览";
   authenticated.value = true;
 }
 
@@ -44,21 +54,29 @@ async function handleLogout() {
 }
 onMounted(async () => {
   window.addEventListener("family-session-ended", ended);
+  // 每分钟校准一次日期，跨零点、跨星期都能跟上。
+  clockTimer = window.setInterval(refreshClock, 60_000);
   if (!authenticated.value) return;
-  try { const session = await getSession(); if (session.role !== "ADMIN" || session.client !== "admin") clearSession(); }
-  catch { clearSession(); }
+  try {
+    const session = await getSession();
+    if (session.role !== "ADMIN" || session.client !== "admin") { clearSession(); return; }
+    profile.value = await getProfile();
+  } catch { clearSession(); }
 });
-onUnmounted(() => window.removeEventListener("family-session-ended", ended));
+onUnmounted(() => {
+  window.removeEventListener("family-session-ended", ended);
+  if (clockTimer) window.clearInterval(clockTimer);
+});
 </script>
 
 <template>
   <LoginView v-if="!authenticated" @authenticated="handleAuthenticated" />
   <div v-else class="admin">
     <header class="topbar">
-      <div class="brand"><BrandMark :size="24" class="brand-mark" /><strong>把时间，留给家人</strong></div>
+      <div class="brand"><BrandMark :size="24" class="brand-mark" /><strong>一起 · 家庭空间</strong><span class="brand-slogan">把时间，留给家人</span></div>
       <div class="topbar-actions">
-        <span class="date-pill">{{ dateText }} · {{ weekText }}</span>
-        <el-avatar :size="40" class="avatar">家</el-avatar>
+        <span class="date-pill">{{ clock.dateText }} · {{ clock.weekText }}</span>
+        <el-avatar :size="40" class="avatar">{{ initial }}</el-avatar>
         <el-button text @click="handleLogout">退出</el-button>
       </div>
     </header>
@@ -68,14 +86,15 @@ onUnmounted(() => window.removeEventListener("family-session-ended", ended));
           <button v-for="item in menus" :key="item.id" type="button" :class="{ on: activeView === item.id }" @click="navigate(item.id)">{{ item.label }}</button>
         </nav>
         <div class="family-context">
-          <span>当前身份</span>
-          <strong>家庭管理员</strong>
-          <small>账号、档案与助手都在这本里</small>
+          <span>{{ profile.householdName || "当前家庭" }}</span>
+          <strong>{{ profile.displayName || "家庭成员" }}</strong>
+          <small>{{ profile.role === "ADMIN" ? "家庭管理员" : "家庭成员" }} · 账号、档案与助手都在这本里</small>
         </div>
       </aside>
       <main class="pane">
         <Transition name="page" mode="out-in">
-          <TaskDashboard v-if="activeView === '任务'" key="task" />
+          <HomeDashboard v-if="activeView === '概览'" key="home" @navigate="navigate" />
+          <TaskDashboard v-else-if="activeView === '任务'" key="task" />
           <AccountView v-else-if="activeView === '成员'" key="account" @navigate="navigate" />
           <AiSettingsView v-else-if="activeView === 'AI助手'" key="ai" />
           <ContentView v-else :key="'content-' + contentKind" :kind="contentKind" @navigate="navigate" />
@@ -99,6 +118,7 @@ onUnmounted(() => window.removeEventListener("family-session-ended", ended));
   box-shadow: 0 10px 30px rgba(134, 187, 255, .28);
 }
 .brand { display: flex; align-items: center; gap: 14px; font-size: 20px; font-weight: 600; color: #142B53; font-family: var(--font-display); letter-spacing: 0.04em; }
+.brand-slogan { font-size: 13px; font-weight: 400; color: var(--c-muted); letter-spacing: 0.08em; margin-left: -6px; }
 .brand-mark { color: var(--c-primary-deep); }
 .topbar-actions { display: flex; align-items: center; gap: 20px; }
 .date-pill {

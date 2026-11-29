@@ -21,7 +21,7 @@ const members = [
     <header class="topbar">
       <div class="brand">
         <BrandMark :size="24" class="brand-mark" />
-        <strong>把时间，留给家人</strong>
+        <strong>一起 · 家庭空间</strong>
       </div>
       <div class="topbar-actions">
         <el-badge is-dot><el-button text>通知</el-button></el-badge>

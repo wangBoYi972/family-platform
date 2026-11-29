@@ -1,8 +1,8 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { subscribeSessionEnded } from "@shared/session-events.mjs";
 import CalendarPanel from "@shared/panels/CalendarPanel.vue";
-import { login, register, request } from "../../utils/request";
+import { login, register, confirmReset, request } from "../../utils/request";
 import { localDate } from "@shared/tasks.mjs";
 import { anniversariesToday, remindDoneKey, remindText } from "@shared/anniversary-remind.mjs";
 import { familyToday, healthRemindDoneKey, healthRemindText, pendingDoses, todayFollowUps } from "@shared/health-schedule.mjs";
@@ -40,8 +40,9 @@ const navIcons = ["⌂", "▦", "✓", "¥", "◍", "▧", "🏠", "○"];
 const submitting = ref(false);
 const unread = ref(0), chatPeer = ref(null);
 const changingPassword = ref(false), currentPassword = ref(""), newPassword = ref(""), confirmation = ref("");
-const authMode = ref("login");
+const authMode = ref("login"); // login | register | reset
 const regForm = ref({ inviteCode: "", phone: "", nickname: "", password: "", confirmation: "" });
+const resetForm = ref({ phone: "", code: "", password: "", confirmation: "" });
 
 const tabs = ["首页", "日历", "任务", "账本", "聊天", "家庭圈", "家居", "我的家"];
 const homeTabs = ["成员", "公告", "档案", "用药复诊", "文件", "设置"];
@@ -54,13 +55,19 @@ const circleTabs = ["动态", "相册", "时光轴"];
 const circleLabels = { 动态: "家人近况", 相册: "时光相册", 时光轴: "照片时光轴" };
 const calTabs = ["日程", "纪念日"];
 
-const now = new Date();
-const dateText = `${now.getMonth() + 1} 月 ${now.getDate()} 日`;
-const dayNum = now.getDate();
-const monthLabel = `${now.getMonth() + 1}月`;
-const weekText = "周" + "日一二三四五六"[now.getDay()];
-const hour = now.getHours();
-const greeting = hour < 6 ? "夜深了" : hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
+// 日期与问候随真实时间刷新（常开设备跨零点不会停在昨天）。
+const clock = reactive({ dateText: "", dayNum: 0, monthLabel: "", weekText: "", greeting: "" });
+function refreshClock() {
+  const now = new Date();
+  clock.dateText = `${now.getMonth() + 1} 月 ${now.getDate()} 日`;
+  clock.dayNum = now.getDate();
+  clock.monthLabel = `${now.getMonth() + 1}月`;
+  clock.weekText = "周" + "日一二三四五六"[now.getDay()];
+  const hour = now.getHours();
+  clock.greeting = hour < 6 ? "夜深了" : hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好";
+}
+refreshClock();
+let clockTimer = null;
 
 /** 共享面板（全局搜索、纪念日倒计时）只上报稳定的数据源 key，映射表统一在 apps/shared/navigation.mjs。 */
 
@@ -181,8 +188,14 @@ async function checkHealth() {
     uni.showModal({ title: "今日健康提醒", content: healthRemindText({ medicines, visits: followUps }), showCancel: false, confirmText: "知道了" });
   } catch { /* 提醒是锦上添花，失败静默 */ }
 }
-onMounted(() => { if (token.value) { familySocket.connect(); refreshUnread(); bindWxSession(request).catch(() => {}); checkAnniversary(); checkHealth(); } });
-onUnmounted(() => { familySocket.close(); unsubscribeSession(); });
+onMounted(() => {
+  clockTimer = setInterval(refreshClock, 60_000);
+  if (token.value) { familySocket.connect(); refreshUnread(); bindWxSession(request).catch(() => {}); checkAnniversary(); checkHealth(); }
+});
+onUnmounted(() => {
+  if (clockTimer) clearInterval(clockTimer);
+  familySocket.close(); unsubscribeSession();
+});
 watch(token, value => {
   if (value) { familySocket.connect(); refreshUnread(); bindWxSession(request).catch(() => {}); checkAnniversary(); checkHealth(); }
   else { familySocket.close(); unread.value = 0; }
@@ -215,7 +228,29 @@ function switchAuth(next) {
   if (authMode.value === next) return;
   authMode.value = next;
   regForm.value = { inviteCode: "", phone: "", nickname: "", password: "", confirmation: "" };
+  resetForm.value = { phone: "", code: "", password: "", confirmation: "" };
   password.value = "";
+}
+
+/** 凭手机号 + 管理员发放的一次性重置码自助设置新密码。 */
+async function resetPassword() {
+  if (submitting.value) return;
+  const body = resetForm.value;
+  if (!/^1[0-9]{10}$/.test(body.phone)) return uni.showToast({ title: "请输入正确手机号", icon: "none" });
+  if (!body.code.trim()) return uni.showToast({ title: "请输入管理员发放的重置码", icon: "none" });
+  if (body.password.length < 12 || body.password.length > 64) return uni.showToast({ title: "密码需要 12 至 64 位", icon: "none" });
+  if (body.password !== body.confirmation) return uni.showToast({ title: "两次输入的密码不一致", icon: "none" });
+  submitting.value = true;
+  try {
+    await confirmReset({ phone: body.phone, code: body.code.trim().toUpperCase(), password: body.password });
+    authMode.value = "login";
+    resetForm.value = { phone: "", code: "", password: "", confirmation: "" };
+    uni.showToast({ title: "密码已重置，请用新密码登录", icon: "none" });
+  } catch (error) {
+    report(error);
+  } finally {
+    submitting.value = false;
+  }
 }
 
 async function signUp() {
@@ -304,10 +339,11 @@ async function changePassword() {
       <text class="story-bottom">日程 · 任务 · 动态 · 相册</text>
     </view>
     <view class="login mf-rise" style="--i:2">
-      <text class="eyebrow">{{ greeting }}，欢迎回家</text>
+      <text class="eyebrow">{{ clock.greeting }}，欢迎回家</text>
       <view class="auth-tabs">
         <text :class="['auth-tab', { on: authMode === 'login' }]" @click="switchAuth('login')">登录</text>
         <text :class="['auth-tab', { on: authMode === 'register' }]" @click="switchAuth('register')">注册</text>
+        <text :class="['auth-tab', { on: authMode === 'reset' }]" @click="switchAuth('reset')">找回密码</text>
       </view>
       <template v-if="authMode === 'login'">
         <text class="login-title">进入我们的家</text>
@@ -318,6 +354,20 @@ async function changePassword() {
         <input v-model="password" class="input" maxlength="64" password placeholder="请输入密码" @confirm="signIn"/>
         <button class="mf-btn login-button" :loading="submitting" :disabled="submitting" @click="signIn">进入家庭空间</button>
         <text class="login-note">仅向家庭成员开放 · 让陪伴更近一点</text>
+      </template>
+      <template v-else-if="authMode === 'reset'">
+        <text class="login-title">找回密码</text>
+        <text class="description">向管理员索取一次性重置码，自助设置新密码。</text>
+        <text class="field-label">手机号</text>
+        <input v-model="resetForm.phone" class="input" type="number" maxlength="11" placeholder="注册时使用的手机号"/>
+        <text class="field-label">重置码</text>
+        <input v-model="resetForm.code" class="input" maxlength="24" placeholder="管理员发放的一次性重置码"/>
+        <text class="field-label">新密码</text>
+        <input v-model="resetForm.password" class="input" maxlength="64" password placeholder="12 至 64 位"/>
+        <text class="field-label">确认新密码</text>
+        <input v-model="resetForm.confirmation" class="input" maxlength="64" password placeholder="再输入一次" @confirm="resetPassword"/>
+        <button class="mf-btn login-button" :loading="submitting" :disabled="submitting" @click="resetPassword">设置新密码</button>
+        <text class="login-note">重置码仅一次有效 · 设置后需重新登录</text>
       </template>
       <template v-else>
         <text class="login-title">加入我们的家</text>
@@ -342,7 +392,7 @@ async function changePassword() {
     <view class="brandbar">
       <text class="wordmark">一起<text class="brand-caption">家庭空间</text></text>
       <view class="brand-right">
-        <view class="date-pill"><text class="date-main">{{ dateText }}</text><text class="date-sub">{{ weekText }}</text></view>
+        <view class="date-pill"><text class="date-main">{{ clock.dateText }}</text><text class="date-sub">{{ clock.weekText }}</text></view>
         <text class="call-entry" @click="openCall">☎ 通话</text>
         <text class="history-entry" @click="openCallHistory">通话记录</text>
         <text class="search-entry" @click="openSearch">⌕ 搜索</text>
@@ -359,11 +409,11 @@ async function changePassword() {
       <view class="bento">
         <view class="hero mf-card mf-rise" style="--i:0">
           <view class="hero-seal">
-            <text class="hero-day">{{ dayNum }}</text>
-            <text class="hero-month">{{ monthLabel }}</text>
+            <text class="hero-day">{{ clock.dayNum }}</text>
+            <text class="hero-month">{{ clock.monthLabel }}</text>
           </view>
           <view class="hero-copy">
-            <text class="hero-label">{{ greeting }}，今天也好好生活</text>
+            <text class="hero-label">{{ clock.greeting }}，今天也好好生活</text>
             <text class="hero-title">忙碌之外，<br/>别忘了彼此。</text>
           </view>
         </view>

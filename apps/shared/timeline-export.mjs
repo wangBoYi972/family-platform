@@ -113,7 +113,7 @@ export function buildTimelineHtml({ title = "家庭时光轴", exportedAt = "", 
     <p class="meta">共 <b>${momentCount}</b> 个时刻 · <b>${photoCount}</b> 张照片${exportedAt ? " · 导出于 " + escapeHtml(exportedAt) : ""}</p>
   </header>
   ${sections || `<p class="meta">暂无内容。</p>`}
-  <footer>由「把时间，留给家人」导出 · 图片已内嵌，无需联网即可查看</footer>
+  <footer>由「一起 · 家庭空间」导出 · 图片已内嵌，无需联网即可查看</footer>
 </main>
 </body>
 </html>`;

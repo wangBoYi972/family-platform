@@ -123,7 +123,7 @@ onUnmounted(() => { sequence++; detailSequence++; clearTimeout(keywordTimer); })
 </script>
 <template>
 <section class="content-page">
-  <div class="page-heading"><div><p class="eyebrow">{{ config.eyebrow }}</p><h1>{{ config.title }}</h1><p class="subtitle">{{ config.description }}</p></div><div class="page-actions"><el-button text :disabled="saving" @click="emit('navigate','任务')">返回工作台</el-button><el-button :disabled="loading" @click="load()">刷新</el-button><el-button v-if="!isMembers" type="primary" @click="openCreate">新建</el-button></div></div>
+  <div class="page-heading"><div><p class="eyebrow">{{ config.eyebrow }}</p><h1>{{ config.title }}</h1><p class="subtitle">{{ config.description }}</p></div><div class="page-actions"><el-button text :disabled="saving" @click="emit('navigate','概览')">返回概览</el-button><el-button :disabled="loading" @click="load()">刷新</el-button><el-button v-if="!isMembers" type="primary" @click="openCreate">新建</el-button></div></div>
   <MonthBoard v-if="props.kind === 'calendar'" />
   <el-input v-model="keyword" class="search" placeholder="按名称搜索" aria-label="按名称搜索" clearable />
   <el-alert v-if="loadError" :title="loadError" type="error" :closable="false" show-icon />
