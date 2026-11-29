@@ -3,7 +3,8 @@
 <mapper namespace="com.familyhome.content.mapper.DynamicLikeMapper">
     <select id="lock" resultType="java.lang.Long">
         SELECT id FROM family_dynamic
-        WHERE id = #{id} AND household_id = #{household} AND visibility = 'FAMILY'
+        WHERE id = #{id} AND household_id = #{household}
+          AND (visibility = 'FAMILY' OR (visibility = 'PRIVATE' AND creator_id = #{user}))
         FOR UPDATE
     </select>
     <select id="count" resultType="int">

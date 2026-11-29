@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { subscribeSessionEnded } from "@shared/session-events.mjs";
 import { login, request } from "../../utils/request";
 import { localDate } from "@shared/tasks.mjs";
 import { anniversariesToday, remindDoneKey, remindText } from "@shared/anniversary-remind.mjs";
@@ -147,7 +148,7 @@ async function checkHealth() {
   } catch { /* 提醒失败静默 */ }
 }
 onMounted(() => { if (token.value) { familySocket.connect(); refreshUnread(); bindWxSession(request).catch(() => {}); checkAnniversary(); checkHealth(); } });
-onUnmounted(() => familySocket.close());
+onUnmounted(() => { familySocket.close(); unsubscribeSession(); });
 watch(token, value => {
   if (value) { familySocket.connect(); refreshUnread(); bindWxSession(request).catch(() => {}); checkAnniversary(); checkHealth(); }
   else { familySocket.close(); unread.value = 0; }
@@ -193,6 +194,8 @@ function clearSession() {
   changingPassword.value = false;
   currentPassword.value = ""; newPassword.value = ""; confirmation.value = "";
 }
+// 任意请求报 401 统一退回登录态，退出时退订
+const unsubscribeSession = subscribeSessionEnded(clearSession);
 async function logout() {
   if (submitting.value) return;
   submitting.value = true;

@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { subscribeSessionEnded } from "@shared/session-events.mjs";
 import CalendarPanel from "@shared/panels/CalendarPanel.vue";
 import { login, register, request } from "../../utils/request";
 import { localDate } from "@shared/tasks.mjs";
@@ -181,7 +182,7 @@ async function checkHealth() {
   } catch { /* 提醒是锦上添花，失败静默 */ }
 }
 onMounted(() => { if (token.value) { familySocket.connect(); refreshUnread(); bindWxSession(request).catch(() => {}); checkAnniversary(); checkHealth(); } });
-onUnmounted(() => familySocket.close());
+onUnmounted(() => { familySocket.close(); unsubscribeSession(); });
 watch(token, value => {
   if (value) { familySocket.connect(); refreshUnread(); bindWxSession(request).catch(() => {}); checkAnniversary(); checkHealth(); }
   else { familySocket.close(); unread.value = 0; }
@@ -254,6 +255,9 @@ function clearSession() {
   newPassword.value = "";
   confirmation.value = "";
 }
+// 任意请求（含上传/下载/面板）报 401 都会派发事件，统一退回登录态；
+// 退出时退订，避免热重载/多实例下重复订阅。
+const unsubscribeSession = subscribeSessionEnded(clearSession);
 
 async function logout() {
   if (submitting.value) return;

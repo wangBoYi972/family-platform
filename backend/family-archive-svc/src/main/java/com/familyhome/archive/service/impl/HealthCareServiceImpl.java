@@ -230,24 +230,23 @@ public class HealthCareServiceImpl implements HealthCareService {
                 .orderByAsc(MedicationPlan::getEndDate));
         if (rows.isEmpty()) return List.of();
         List<String> ids = rows.stream().map(MedicationPlan::getId).toList();
-        Set<String> done = checks.selectList(new LambdaQueryWrapper<MedicationCheck>()
+        // 一次批量查出当天所有勾选，按 planId|doseTime 建索引；
+        // 避免在每个剂量上再 selectOne（首页高频接口，3 计划 × 3 次 = 9 次额外查询）。
+        java.util.Map<String, MedicationCheck> done = checks.selectList(new LambdaQueryWrapper<MedicationCheck>()
                         .eq(MedicationCheck::getHouseholdId, p.householdId())
                         .eq(MedicationCheck::getCheckDate, today)
                         .in(MedicationCheck::getPlanId, ids))
-                .stream().map(c -> c.getPlanId() + "|" + c.getDoseTime())
-                .collect(Collectors.toSet());
+                .stream().collect(Collectors.toMap(
+                        c -> c.getPlanId() + "|" + c.getDoseTime(),
+                        c -> c,
+                        (a, b) -> a)); // 唯一键冲突时保留任一条，checkedBy 语义相同
         List<MedicationDoseVO> result = new ArrayList<>();
         for (MedicationPlan row : rows) {
             MedicationBody body = readMedicationBody(row);
             for (String time : timesOf(row)) {
-                boolean taken = done.contains(row.getId() + "|" + time);
-                MedicationCheck checked = taken ? checks.selectOne(new LambdaQueryWrapper<MedicationCheck>()
-                        .eq(MedicationCheck::getHouseholdId, p.householdId())
-                        .eq(MedicationCheck::getPlanId, row.getId())
-                        .eq(MedicationCheck::getCheckDate, today)
-                        .eq(MedicationCheck::getDoseTime, time)) : null;
+                MedicationCheck checked = done.get(row.getId() + "|" + time);
                 result.add(new MedicationDoseVO(row.getId(), body.name(), body.dosage(), time,
-                        taken, checked == null ? null : checked.getCheckedBy()));
+                        checked != null, checked == null ? null : checked.getCheckedBy()));
             }
         }
         result.sort(Comparator.comparing(MedicationDoseVO::time).thenComparing(MedicationDoseVO::planId));

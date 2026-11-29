@@ -165,7 +165,7 @@ public class EntryServiceImpl implements EntryService {
     public void delete(SessionPrincipal p, String kind, long id) {
         own(p, kind, id);
         if (kind.equals("dynamics")) {
-            likes.lock(id, p.householdId());
+            likes.lock(id, p.householdId(), p.userId());
             likes.delete(id);
         }
         mapper(kind).delete(scope(p).eq("id", id));
@@ -175,7 +175,7 @@ public class EntryServiceImpl implements EntryService {
 
     @Transactional
     public void like(SessionPrincipal p, String kind, long id) {
-        if (!kind.equals("dynamics") || likes.lock(id, p.householdId()) == null)
+        if (!kind.equals("dynamics") || likes.lock(id, p.householdId(), p.userId()) == null)
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "动态不存在");
         if (likes.count(id, p.userId()) == 0) {
             likes.insert(id, p.userId());

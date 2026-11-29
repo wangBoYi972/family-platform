@@ -3,6 +3,7 @@
 // 之前两个应用各写一份：一边有 upload / loadImageUrl，另一边没有，导致共享面板
 // 在移动端构建时报「loadImageUrl is not exported」。这里收敛成唯一实现。
 import { resolveErrorMessage } from "./request-message.js";
+import { emitSessionEnded } from "./session-events.mjs";
 
 export function createUniClient({ uni, baseUrl, storageKey = "family_access_token" }) {
   function token() {
@@ -28,7 +29,10 @@ export function createUniClient({ uni, baseUrl, storageKey = "family_access_toke
       throw new Error(resolveErrorMessage(0));
     }
     const payload = response.data;
-    if (response.statusCode === 401 && options.authenticated !== false) uni.removeStorageSync(storageKey);
+    if (response.statusCode === 401 && options.authenticated !== false) {
+      uni.removeStorageSync(storageKey);
+      emitSessionEnded();
+    }
     if (response.statusCode < 200 || response.statusCode >= 300 || payload?.code !== 0) {
       const error = new Error(resolveErrorMessage(response.statusCode, payload?.msg));
       error.status = response.statusCode;
@@ -41,7 +45,10 @@ export function createUniClient({ uni, baseUrl, storageKey = "family_access_toke
   function httpError(status, message) {
     const error = new Error(message || "请求失败");
     error.status = status;
-    if (status === 401) uni.removeStorageSync(storageKey);
+    if (status === 401) {
+      uni.removeStorageSync(storageKey);
+      emitSessionEnded();
+    }
     return error;
   }
 

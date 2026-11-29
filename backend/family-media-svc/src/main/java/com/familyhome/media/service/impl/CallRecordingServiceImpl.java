@@ -44,6 +44,7 @@ public class CallRecordingServiceImpl implements CallRecordingService {
     @Autowired private CallRecordingMapper recordings;
     @Autowired private CallRecordingSegmentMapper segments;
     @Autowired private CallRecordingProcessor processor;
+    @Autowired private com.familyhome.media.security.AsyncTokenService asyncTokens;
 
     @Override
     @Transactional
@@ -95,8 +96,9 @@ public class CallRecordingServiceImpl implements CallRecordingService {
             segments.insert(row);
         }
 
-        // 事务提交后再排队：异步线程可能比事务快，先跑就会查不到刚插入的记录
-        triggerAfterCommit(recording.getId(), bearer);
+        // 事务提交后再排队：异步线程可能比事务快，先跑就会查不到刚插入的记录。
+        // 不传用户 bearer：长录音排队后用户 token 已过期会导致转写 401，改用异步专用令牌。
+        triggerAfterCommit(recording.getId(), principal);
         log.info("通话录音已登记 callId={} segments={} durationMs={}",
                 callId, input.segments().size(), recording.getDurationMs());
         return toVO(recording, input.segments().size(), false);
@@ -148,14 +150,16 @@ public class CallRecordingServiceImpl implements CallRecordingService {
         recording.setError(null);
         recording.setUpdatedAt(LocalDateTime.now());
         recordings.updateById(recording);
-        triggerAfterCommit(recording.getId(), bearer);
+        triggerAfterCommit(recording.getId(), principal);
         return toVO(recording, segmentCount(id), false);
     }
 
-    private void triggerAfterCommit(String recordingId, String bearer) {
+    private void triggerAfterCommit(String recordingId, SessionPrincipal principal) {
+        // 在提交线程里完成校验并签发异步令牌；异步线程只拿令牌，不碰用户原始 bearer。
+        String asyncBearer = "Bearer " + asyncTokens.forRecordingTask(principal, recordingId);
         Runnable task = () -> {
             try {
-                processor.process(recordingId, bearer);
+                processor.process(recordingId, asyncBearer);
             } catch (RuntimeException ex) {
                 // 线程池已满时 CallerRuns 会在这里同步执行失败，不能让提交接口变成 500
                 log.warn("录音任务排队失败 recordingId={}", recordingId, ex);

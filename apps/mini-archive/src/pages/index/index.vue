@@ -1,6 +1,7 @@
 <script setup>
 import { ref, watch } from "vue";
-import { onShow } from "@dcloudio/uni-app";
+import { onShow, onUnload } from "@dcloudio/uni-app";
+import { subscribeSessionEnded } from "@shared/session-events.mjs";
 import { login, request } from "../../utils/request";
 const isArchive = true;
 const phone = ref(""), password = ref(""), token = ref(uni.getStorageSync("family_access_token"));
@@ -39,6 +40,9 @@ function clearSession() {
   tasks.value = []; entries.value = []; changingPassword.value = false;
   currentPassword.value = ""; newPassword.value = ""; confirmation.value = "";
 }
+// 任意请求报 401 统一退回登录态（档案端有自己的 request 实现，已接入同一事件总线）
+const unsubscribeSession = subscribeSessionEnded(clearSession);
+onUnload(() => unsubscribeSession());
 async function logout() {
   if (submitting.value) return;
   submitting.value = true;

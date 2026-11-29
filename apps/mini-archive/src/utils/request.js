@@ -1,4 +1,5 @@
 import { resolveErrorMessage } from "@shared/request-message.js";
+import { emitSessionEnded } from "@shared/session-events.mjs";
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8080/api";
 export async function request(path, options = {}) {
@@ -10,7 +11,10 @@ export async function request(path, options = {}) {
     throw new Error(resolveErrorMessage(0));
   }
   const payload = response.data;
-  if (response.statusCode === 401 && options.authenticated !== false) uni.removeStorageSync("family_access_token");
+  if (response.statusCode === 401 && options.authenticated !== false) {
+    uni.removeStorageSync("family_access_token");
+    emitSessionEnded();
+  }
   if (response.statusCode < 200 || response.statusCode >= 300 || payload?.code !== 0) {
     const error = new Error(resolveErrorMessage(response.statusCode, payload?.msg));
     error.status = response.statusCode; throw error;
