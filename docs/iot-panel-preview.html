@@ -22,6 +22,7 @@ html[data-theme="dark"]{
   --c-line:rgba(150,175,220,.22);--sh-1:0 8px 24px rgba(0,0,0,.3);--sh-2:0 12px 30px rgba(0,0,0,.35);
 }
 *{box-sizing:border-box;margin:0;padding:0}
+.stale-note{width:100%;max-width:430px;margin:0 auto 10px;padding:10px 12px;border-radius:16px;background:rgba(207,167,105,.35);color:#6d5228;font-size:12px;line-height:1.55}
 body{font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif;-webkit-font-smoothing:antialiased;
   min-height:100vh;color:var(--c-ink);background-color:#CFEFFF;
   background-image:radial-gradient(ellipse 42% 36% at 8% 0%,#F4BED9 0%,transparent 70%),
@@ -248,6 +249,8 @@ html[data-theme="dark"] .disc-row{background:rgba(255,255,255,.06)}
 </style>
 </head>
 <body>
+<p class="stale-note">这是早先的静态造型稿，不是当前产品。当前 <code>family-iot-svc</code> 已去掉 Home Assistant 中枢、<code>demo://local</code> 和预置设备，改为成员自行录入、在服务内更新快照的红外直控。下面的「发现中枢」流程只作历史稿保留。</p>
+<p class="stale-note" lang="en">Historical static mock, not the current product. The service no longer binds a hub, ships demo://local, or seeds demo devices. The hub-discovery flow below is kept only as an old design sketch.</p>
 <div class="topbar">
   <button class="tbtn" onclick="switchView('empty')">没设备</button>
   <button class="tbtn" onclick="switchView('devices')">有设备</button>
