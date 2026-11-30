@@ -362,6 +362,17 @@ code, .mono {
 .task-card + .task-card, .archive-card + .archive-card { margin-top: 8px; }
 .node:focus-visible rect { stroke: #142B53; stroke-width: 2.4px; }
 .phone-tabs button { text-align: center; font-size: 11px; padding: 6px 2px; min-height: 36px; }
+.phone-tabs.tabs-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.phone-tabs.tabs-5 button { font-size: 10px; padding: 6px 0; }
+.iot-form { display: grid; gap: 8px; margin-top: 8px; }
+.iot-form label { display: grid; gap: 4px; font-size: 12px; color: var(--c-muted); }
+.iot-form input, .iot-form select {
+  height: 36px;
+  border-radius: 12px;
+  border: 1px solid rgba(79, 125, 198, .2);
+  background: rgba(255, 255, 255, .72);
+  padding: 0 10px;
+}
 .hello { font-size: 20px; margin: 4px 0 2px; }
 .hello small { display: block; margin-top: 4px; color: var(--c-muted); font-size: 12px; font-weight: 500; }
 .shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }

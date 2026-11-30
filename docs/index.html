@@ -94,12 +94,13 @@
               <div class="desk-top">
                 <div class="word">
                   <svg width="18" height="18" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M19.1 6.3 l0.2 -3.1 l2.7 0.15 l-0.25 4.2"/><path d="M3.4 13.6 C 7 10.4, 10.6 7.4, 14 4.9 C 17.3 7.5, 20.9 10.6, 24.5 13.9"/><path d="M6.9 12.9 C 6.95 16.4, 7 19.9, 7.05 23.3 C 11.6 23.45, 16.3 23.45, 20.9 23.3 C 20.95 19.9, 21 16.4, 21.1 13.1"/></svg>
-                  把时间，留给家人
+                  一起 · 家庭空间
                 </div>
                 <span class="date-pill">管理端 · 5173</span>
               </div>
               <nav class="desk-side" aria-label="管理端菜单演示">
-                <button type="button" data-sub-btn="task" aria-pressed="true">任务工作台</button>
+                <button type="button" data-sub-btn="overview" aria-pressed="true">家庭概览</button>
+                <button type="button" data-sub-btn="task" aria-pressed="false">任务工作台</button>
                 <button type="button" data-sub-btn="member" aria-pressed="false">家庭成员</button>
                 <button type="button" data-sub-btn="archive" aria-pressed="false">家庭档案</button>
                 <button type="button" data-sub-btn="notice" aria-pressed="false">公告通知</button>
@@ -107,7 +108,12 @@
                 <button type="button" data-sub-btn="ai" aria-pressed="false">AI 家庭助手</button>
               </nav>
               <div class="desk-main">
-                <div class="pane" data-sub-pane="task">
+                <div class="pane" data-sub-pane="overview">
+                  <p class="hello">家庭概览<small>口号仍是「把时间，留给家人」</small></p>
+                  <div class="row"><span>今天的待办与日程</span><span class="tag">汇总</span></div>
+                  <p class="fine">侧栏第一项。账本、家居、聊天和通话没有管理端页面。</p>
+                </div>
+                <div class="pane" data-sub-pane="task" hidden>
                   <div class="stat-row">
                     <div class="stat"><b>4</b><span>全部</span></div>
                     <div class="stat"><b>2</b><span>待处理</span></div>
@@ -167,30 +173,41 @@
                     <div class="row"><span>餐饮 · 两人分摊</span><span class="tag">支出</span></div>
                   </div>
                   <div class="pane" data-sub-pane="iot" hidden>
-                    <p class="hello">智能家居<small>演示中枢或私网 Home Assistant</small></p>
-                    <div class="row"><span>客厅主灯</span><span class="tag ok">开</span></div>
-                    <div class="row"><span>离家模式</span><span class="tag">场景</span></div>
+                    <p class="hello">智能家居<small>红外直控 · 成员自己录入</small></p>
+                    <div class="row"><span>客厅主灯 · IR</span><span class="tag ok">开</span></div>
+                    <div class="row"><span>客厅空调 · 16–35°C</span><span class="tag">制冷</span></div>
                   </div>
                   <div class="pane" data-sub-pane="chat" hidden>
                     <p class="hello">随时说说话<small>实时帧，断线再轮询</small></p>
                     <div class="row"><span>周宁 · 晚饭想吃汤面</span><span class="tag">未读</span></div>
                     <div class="row"><span>语音通话</span><span class="tag">mesh 8 · SFU 20</span></div>
                   </div>
-                  <div class="pane" data-sub-pane="more" hidden>
-                    <p class="hello">这一格也在<small>日历、任务、家庭圈、我的家</small></p>
-                    <div class="row"><span>家庭圈</span><span class="tag">动态 / 相册 / 时光轴</span></div>
-                    <div class="row"><span>我的家</span><span class="tag">成员到设置</span></div>
+                  <div class="pane" data-sub-pane="calendar" hidden>
+                    <p class="hello">给相聚，留一点时间<small>日程 · 纪念日</small></p>
+                    <div class="row"><span>家庭日</span><span class="tag">日程</span></div>
+                  </div>
+                  <div class="pane" data-sub-pane="task" hidden>
+                    <p class="hello">小事一起做<small>与移动端共用任务面板</small></p>
+                    <div class="row"><span>周末买米</span><span class="tag">待开始</span></div>
+                  </div>
+                  <div class="pane" data-sub-pane="circle" hidden>
+                    <p class="hello">收藏生活的闪光<small>动态 · 相册 · 时光轴</small></p>
+                    <div class="row"><span>发布动态</span><span class="tag">独立页</span></div>
+                  </div>
+                  <div class="pane" data-sub-pane="mine" hidden>
+                    <p class="hello">我们的一家<small>成员到设置</small></p>
+                    <div class="row"><span>我的家</span><span class="tag">公告 · 档案 · 用药</span></div>
                   </div>
                 </div>
                 <nav class="phone-tabs" aria-label="家庭端导航演示">
                   <button type="button" data-sub-btn="home" aria-pressed="true">首页</button>
+                  <button type="button" data-sub-btn="calendar" aria-pressed="false">日历</button>
+                  <button type="button" data-sub-btn="task" aria-pressed="false">任务</button>
                   <button type="button" data-sub-btn="ledger" aria-pressed="false">账本</button>
-                  <button type="button" data-sub-btn="iot" aria-pressed="false">家居</button>
                   <button type="button" data-sub-btn="chat" aria-pressed="false">聊天</button>
-                  <button type="button" data-sub-btn="more" aria-pressed="false">日历</button>
-                  <button type="button" data-sub-btn="more" aria-pressed="false">任务</button>
-                  <button type="button" data-sub-btn="more" aria-pressed="false">家庭圈</button>
-                  <button type="button" data-sub-btn="more" aria-pressed="false">我的家</button>
+                  <button type="button" data-sub-btn="circle" aria-pressed="false">家庭圈</button>
+                  <button type="button" data-sub-btn="iot" aria-pressed="false">家居</button>
+                  <button type="button" data-sub-btn="mine" aria-pressed="false">我的家</button>
                 </nav>
               </div>
             </div>
@@ -200,35 +217,37 @@
             <div class="phone">
               <div class="phone-screen">
                 <div class="phone-notch" aria-hidden="true"></div>
-                <div class="phone-top"><div class="word">家庭工作台</div><span class="date-pill">5175</span></div>
+                <div class="phone-top"><div class="word">一起 · 家庭空间</div><span class="date-pill">5175</span></div>
                 <div class="phone-body">
-                  <div class="pane" data-sub-pane="task">
+                  <div class="pane" data-sub-pane="today">
+                    <p class="hello">家人在一起，就很好<small>今天 · 待办与纪念日</small></p>
+                    <div class="row"><span>今日待办</span><span class="tag">汇总</span></div>
+                  </div>
+                  <div class="pane" data-sub-pane="task" hidden>
                     <p class="hello">小事一起做<small>与家庭端共用任务面板</small></p>
                     <div class="row"><span>周末买米</span><span class="tag">待开始</span></div>
                     <div class="row"><span>整理阳台</span><span class="tag warn">进行中</span></div>
                   </div>
-                  <div class="pane" data-sub-pane="ledger" hidden>
-                    <p class="hello">账本<small>主标签，不塞进「我的家」</small></p>
-                    <div class="row"><span>本月收支</span><span class="tag">服务端汇总</span></div>
+                  <div class="pane" data-sub-pane="circle" hidden>
+                    <p class="hello">收藏生活的闪光<small>动态 · 相册 · 时光轴</small></p>
+                    <div class="row"><span>发布动态</span><span class="tag">独立页 · 最多 9 图</span></div>
                   </div>
                   <div class="pane" data-sub-pane="chat" hidden>
-                    <p class="hello">消息<small>未读角标走同一条 /ws/im</small></p>
+                    <p class="hello">随时说说话<small>未读角标走同一条 /ws/im</small></p>
                     <div class="row"><span>周宁</span><span class="tag hot">1</span></div>
                   </div>
-                  <div class="pane" data-sub-pane="home" hidden>
-                    <p class="hello">分组里的其余入口<small>日程、家庭圈、家居、我的家</small></p>
-                    <div class="row"><span>日程</span><span class="tag">日历 · 纪念日</span></div>
-                    <div class="row"><span>我的家</span><span class="tag">公告到设置</span></div>
+                  <div class="pane" data-sub-pane="mine" hidden>
+                    <p class="hello">我们的一家<small>账本、日程、家居都在这里</small></p>
+                    <div class="row"><span>家居</span><span class="tag">红外直控</span></div>
+                    <div class="row"><span>账本</span><span class="tag">服务端汇总</span></div>
                   </div>
                 </div>
-                <nav class="phone-tabs" aria-label="移动端导航演示">
-                  <button type="button" data-sub-btn="task" aria-pressed="true">任务</button>
-                  <button type="button" data-sub-btn="ledger" aria-pressed="false">账本</button>
-                  <button type="button" data-sub-btn="home" aria-pressed="false">日程</button>
-                  <button type="button" data-sub-btn="home" aria-pressed="false">家庭圈</button>
+                <nav class="phone-tabs tabs-5" aria-label="移动端导航演示">
+                  <button type="button" data-sub-btn="today" aria-pressed="true">今天</button>
+                  <button type="button" data-sub-btn="task" aria-pressed="false">任务</button>
+                  <button type="button" data-sub-btn="circle" aria-pressed="false">家庭圈</button>
                   <button type="button" data-sub-btn="chat" aria-pressed="false">消息</button>
-                  <button type="button" data-sub-btn="home" aria-pressed="false">家居</button>
-                  <button type="button" data-sub-btn="home" aria-pressed="false">我的家</button>
+                  <button type="button" data-sub-btn="mine" aria-pressed="false">我的家</button>
                 </nav>
               </div>
             </div>
@@ -262,7 +281,7 @@
           </div>
         </div>
         <div class="prose">
-          <p>后端按服务拆开，各自持有自己的数据，由网关做统一入口。管理端顶栏写着「把时间，留给家人」。家庭端和移动端的面板尽量只留一份，放在 <code>apps/shared</code>。</p>
+          <p>后端按服务拆开，各自持有自己的数据，由网关做统一入口。管理端顶栏是「一起 · 家庭空间」，口号仍是「把时间，留给家人」。家庭端和移动端的面板尽量只留一份，放在 <code>apps/shared</code>。</p>
           <p>下面可以跳到架构图里对应的服务。家居和账本已经有 Dockerfile，也进了编排和 Prometheus 抓取。</p>
         </div>
         <div class="pills" style="margin-top:16px" aria-label="跳到服务">
@@ -301,12 +320,12 @@
         <article class="glass feature-panel" data-feature-panel="iot">
           <div class="feature-copy">
             <h3>智能家居控制</h3>
-            <p><code>family-iot-svc</code>。每家一条中枢：真实的 Home Assistant，或内置演示中枢 <code>demo://local</code>。家庭端面板是设备卡片，点进去才是明细控制。</p>
+            <p><code>family-iot-svc</code>。没有每家一条中枢，也没有内置演示中枢或预置设备。设备由家庭成员自己录入，来源固定为 <code>IR</code>。面板按区域排卡片，点进去才是明细。</p>
             <ul>
-              <li>本机和私网默认可绑定。公网主机必须写在 <code>FAMILY_IOT_ALLOWED_HOSTS</code> 里，按主机名精确匹配。云元数据地址始终拒绝。</li>
-              <li>访问令牌加密后保存。接口不回传令牌，也不回传中枢地址。发现接口只回「已连接 / 未绑定 / 暂时不可达」这类文案。</li>
-              <li>命令包括灯、开关、场景，以及空调温度（16–35）、模式、风速，电视音响的音量、静音、频道和播放。越界参数返回 400。</li>
-              <li>真实中枢在服务启动和绑定后会连 WebSocket，状态变化写回快照；演示中枢跳过。这条连接仍要求地址通过私网校验。手动设备按家庭隔离，同步不会覆盖；当前解绑会清掉该家庭全部设备快照。</li>
+              <li>录入走 <code>POST /api/iot/devices</code>。类型只接受灯、插座、空调、电视音响和传感器。实体编号由服务生成，形如 <code>ir.light.…</code>。区域留空时归入「自定义」。</li>
+              <li>面板在「加入家庭」前要求成员确认看到了遥控的物理响应。这一步只在客户端拦住按钮，请求里不上传验证结果。服务不保存中枢地址或访问令牌。</li>
+              <li>命令白名单含灯和插座的开关、灯光亮度，空调温度（16–35）、模式和风速，以及电视音响的音量、静音、频道和播放。越界或非白名单返回 400。没有场景命令。</li>
+              <li>命令在本服务内更新该家庭的设备快照并写命令日志，再经 Outbox 发出 <code>device.state</code>。服务不连接 Home Assistant，也不发起中枢 WebSocket。探测接口对已有设备固定返回本地说明：<code>ok=true</code>、<code>realHardware=false</code>。删除只删这一台 <code>IR</code> 设备。已经没有解绑接口，也不会按家庭清空快照。</li>
             </ul>
           </div>
           <div class="demo" data-iot></div>
@@ -347,6 +366,7 @@
             <ul>
               <li>任务能指派、开始、完成。逾期口径和列表筛选共用同一段条件。</li>
               <li>相册时光轴可以导出一份单文件 HTML 纪念册，图片内嵌，不依赖登录态。</li>
+              <li>家庭端和移动端从动态列表进入独立发布页。标题和正文必填，最多 9 张图，可见范围固定为家庭，发布走 <code>POST /dynamics</code>。</li>
               <li>别的设备改了数据，会经 Outbox 推成 refresh，只重拉相关面板。</li>
             </ul>
           </div>
@@ -403,29 +423,29 @@
           <div>
             <h3>apps/admin-web</h3>
             <p class="role">Vue 3 · Element Plus · Vite · 端口 5173。会话必须是管理员，且 client 为 admin，否则清空登录。</p>
-            <p>侧栏是任务工作台、家庭成员、家庭档案、公告通知、家庭日历、AI 家庭助手。成员页管理账号、密码和注册邀请码。</p>
+            <p>侧栏第一项是家庭概览，其后是任务工作台、家庭成员、家庭档案、公告通知、家庭日历、AI 家庭助手。成员页管理账号、密码和注册邀请码。</p>
           </div>
           <div class="client-preview">
-            <div class="nav-demo"><span class="on">任务工作台</span><span>家庭成员</span><span>家庭档案</span><span>公告通知</span><span>家庭日历</span><span>AI 家庭助手</span></div>
+            <div class="nav-demo"><span class="on">家庭概览</span><span>任务工作台</span><span>家庭成员</span><span>家庭档案</span><span>公告通知</span><span>家庭日历</span><span>AI 家庭助手</span></div>
             <p class="fine">没有账本、家居、聊天和通话入口。这是界面边界，不是网关把管理员令牌挡在这些路径之外。</p>
           </div>
         </article>
         <article class="glass client-panel" data-client-panel="mobile" hidden>
           <div>
             <h3>apps/mobile-app</h3>
-            <p class="role">uni-app 壳 · 端口 5175 · client=family。七个分组，面板来自 apps/shared。</p>
-            <p>顶栏有全局搜索，并接入通话和实时刷新。家居面板已经放上，刷新主题表里还没有 iot，家庭端有。</p>
+            <p class="role">uni-app 壳 · 端口 5175 · client=family。五个分组，面板来自 apps/shared。</p>
+            <p>底栏是今天、任务、家庭圈、消息、我的家。账本、家庭日历、纪念日和家居都在「我的家」里。顶栏有全局搜索、通话，动态列表上有发布入口。家居面板已经放上，刷新主题表里还没有 iot，家庭端有。</p>
           </div>
           <div class="client-preview">
-            <div class="nav-demo"><span class="on">任务</span><span>账本</span><span>日程</span><span>家庭圈</span><span>消息</span><span>家居</span><span>我的家</span></div>
-            <div class="subnav"><span>日程：家庭日历 · 纪念日</span><span>家庭圈：动态 · 相册 · 时光轴</span><span>我的家：公告 · 文件 · 档案 · 用药复诊 · 成员 · 设置</span></div>
+            <div class="nav-demo"><span class="on">今天</span><span>任务</span><span>家庭圈</span><span>消息</span><span>我的家</span></div>
+            <div class="subnav"><span>家庭圈：动态 · 相册 · 时光轴</span><span>我的家：家庭日历 · 纪念日 · 账本 · 家居 · 用药复诊 · 公告 · 文件 · 档案 · 成员 · 设置</span></div>
           </div>
         </article>
         <article class="glass client-panel" data-client-panel="family" hidden>
           <div>
             <h3>apps/mini-family</h3>
             <p class="role">uni-app · 端口 5174 · client=family。文案是「一起 · 家庭空间」。</p>
-            <p>和移动端共用面板、通话组件和实时通道。首页多一块今日概览。家居事件会刷新家居面板。</p>
+            <p>和移动端共用面板、通话组件和实时通道。首页多一块今日概览。八个主标签里家居仍是独立一项，iot 事件会刷新家居面板。动态列表同样进入独立发布页。</p>
           </div>
           <div class="client-preview">
             <div class="nav-demo"><span class="on">首页</span><span>日历</span><span>任务</span><span>账本</span><span>聊天</span><span>家庭圈</span><span>家居</span><span>我的家</span></div>
@@ -472,15 +492,15 @@
           </div>
           <div class="matrix-row" role="row">
             <h3>账本</h3>
-            <div class="cell no"><span class="who">管理端</span><b>无入口</b><span>路由存在，界面未做</span></div>
-            <div class="cell yes"><span class="who">移动端</span><b>主标签</b><span>共享 LedgerPanel</span></div>
+            <div class="cell no"><span class="who">管理端</span><b>无页面</b><span>侧栏没有账本</span></div>
+            <div class="cell yes"><span class="who">移动端</span><b>我的家</b><span>共享 LedgerPanel</span></div>
             <div class="cell yes"><span class="who">家庭小程序</span><b>主标签</b><span>同一块面板</span></div>
             <div class="cell no"><span class="who">档案小程序</span><b>拒绝</b><span>不在 archive 白名单</span></div>
           </div>
           <div class="matrix-row" role="row">
             <h3>家居</h3>
-            <div class="cell no"><span class="who">管理端</span><b>无入口</b><span>路由存在，界面未做</span></div>
-            <div class="cell yes"><span class="who">移动端</span><b>主标签</b><span>刷新主题尚未列入 iot</span></div>
+            <div class="cell no"><span class="who">管理端</span><b>无页面</b><span>侧栏没有家居</span></div>
+            <div class="cell yes"><span class="who">移动端</span><b>我的家</b><span>刷新主题尚未列入 iot</span></div>
             <div class="cell yes"><span class="who">家庭小程序</span><b>主标签</b><span>iot 事件会刷新</span></div>
             <div class="cell no"><span class="who">档案小程序</span><b>拒绝</b><span>不在 archive 白名单</span></div>
           </div>
@@ -562,7 +582,7 @@
               <g class="node" data-node="rabbit"><rect x="420" y="576" width="130" height="52" rx="14"/><text x="436" y="608" font-size="13">RabbitMQ</text></g>
               <g class="node" data-node="object"><rect x="562" y="576" width="120" height="52" rx="14"/><text x="578" y="608" font-size="13">对象存储</text></g>
               <g class="node" data-node="coturn"><rect x="694" y="576" width="110" height="52" rx="14"/><text x="710" y="608" font-size="13">coturn</text></g>
-              <g class="node" data-node="hass"><rect x="816" y="576" width="120" height="52" rx="14"/><text x="832" y="608" font-size="13">家居中枢</text></g>
+              <g class="node" data-node="ir"><rect x="816" y="576" width="120" height="52" rx="14"/><text x="844" y="608" font-size="13">红外侧</text></g>
               <g class="node" data-node="model"><rect x="948" y="576" width="108" height="52" rx="14"/><text x="962" y="608" font-size="13">可选模型</text></g>
             </svg>
 
@@ -596,7 +616,7 @@
               <g class="node" data-node="rabbit"><rect x="184" y="776" width="164" height="44" rx="12"/><text x="196" y="804" font-size="13">RabbitMQ</text></g>
               <g class="node" data-node="object"><rect x="12" y="828" width="164" height="44" rx="12"/><text x="24" y="856" font-size="13">对象存储</text></g>
               <g class="node" data-node="coturn"><rect x="184" y="828" width="164" height="44" rx="12"/><text x="196" y="856" font-size="13">coturn</text></g>
-              <g class="node" data-node="hass"><rect x="12" y="880" width="164" height="44" rx="12"/><text x="24" y="908" font-size="13">家居中枢</text></g>
+              <g class="node" data-node="ir"><rect x="12" y="880" width="164" height="44" rx="12"/><text x="24" y="908" font-size="13">红外侧</text></g>
               <g class="node" data-node="model"><rect x="184" y="880" width="164" height="44" rx="12"/><text x="196" y="908" font-size="13">可选模型</text></g>
             </svg>
           </figure>
@@ -670,7 +690,7 @@
               <li>管理端接到成员、任务、公告、日历、档案和助手设置。</li>
               <li>家庭端与移动端共用面板，账本和家居已接到这两个端。</li>
               <li>实时刷新、聊天推送、通话信令、录音分段和纪要编排已经在代码里。</li>
-              <li>十个服务都有 Dockerfile，并进入编排。Prometheus 抓取包含家居和账本，仓库里有 9 条告警规则和 Alertmanager 配置。</li>
+              <li>十个服务都有 Dockerfile，并进入编排。Prometheus 抓取包含家居和账本，仓库里有 15 条告警规则（6 组）和 Alertmanager 配置。</li>
               <li>备份脚本和隔离库恢复演练脚本已在 <code>infra/backup/</code>。LiveKit 入房凭证、参与者校验和 20 人上限已在媒体服务里，默认关闭。</li>
             </ul>
           </article>
@@ -696,10 +716,10 @@
     <hr class="rule">
     <p>family-platform is a household-scoped system, not a public social network. The backend is Java 21 with Spring Boot 3.3.5, Spring Cloud 2023.0.3 and Spring Cloud Alibaba 2023.0.3.2. family-gateway is the only public API entrance: it routes HTTP and WebSocket calls and checks JWTs. Household id comes from the checked session, never from a client-supplied family id.</p>
     <p>Ten runnable services: gateway, members, content, files, archives, messaging, calls, an optional family assistant, home devices, and a ledger. Four libraries sit beside them: family-common, family-security, family-messaging and family-api. They are not separate processes.</p>
-    <p>Four clients share the APIs. The admin web (port 5173) accepts only an ADMIN session whose client is admin, and shows tasks, members, archives, notices, calendar and assistant settings. The mobile app (5175) and the family mini program (5174) both sign in as client=family and share panels for tasks, ledger, calendar, albums, chat, calls, home devices and health. The archive mini program (5176) signs in as client=archive. Its screen is login plus the archive list. The server additionally allows that client to call auth routes and to GET archives, files, notices and /api/users/me. Other calls are forbidden.</p>
-    <p>Home devices bind to Home Assistant on loopback or a private address by default. A public hostname is accepted only when it is listed exactly in FAMILY_IOT_ALLOWED_HOSTS. Cloud metadata hosts are always rejected. Tokens are encrypted and are not returned, nor is the hub address. The discovery response is a status sentence only. Commands cover lights, switches, scenes, climate temperature (16–35), mode and fan speed, and media-player volume, mute, source and playback. Out-of-range parameters return 400. A real hub gets a WebSocket on startup and after binding, and state changes are written back to the snapshot. The demo hub skips that socket and only updates the local snapshot. Manual devices are household-scoped, editable only when marked MANUAL, and are not overwritten by a sync. Unbind currently deletes every device snapshot in that household. The live socket still requires an address that passes the private-network check. Both home and ledger now have Dockerfiles, compose services and Prometheus scrape jobs on ports 8092 and 8093. The admin console still has no screen for either.</p>
+    <p>Four clients share the APIs. The admin web (port 5173) accepts only an ADMIN session whose client is admin. Its top bar reads “一起 · 家庭空间”, and the first sidebar item is the household overview, followed by tasks, members, archives, notices, calendar and assistant settings. The family mini program (5174) signs in as client=family and uses eight tabs: home, calendar, tasks, ledger, chat, family circle, home devices and my home. The mobile app (5175) also signs in as client=family, with five tabs: today, tasks, family circle, messages and my home. On mobile, the ledger, calendar and home devices sit under my home. Both open a separate publish page from the dynamics list: title and body are required, at most nine images, visibility fixed to the household, posted to POST /dynamics. Home-device refresh listens for the iot topic on the family mini program. The mobile app mounts the same panel but does not list iot in its refresh topics. The archive mini program (5176) signs in as client=archive. Its screen is login plus the archive list. The server additionally allows that client to call auth routes and to GET archives, files, notices and /api/users/me. Other calls are forbidden.</p>
+    <p>Home devices are infrared direct control. There is no per-household hub, no Home Assistant binding, no demo://local hub and no seeded demo devices. A member adds a device with POST /api/iot/devices. Allowed types are light, switch, climate, media_player and sensor. The service assigns an entity id such as ir.light.… and stores device_source=IR. A blank area becomes “自定义”. The panel blocks “加入家庭” until the member confirms a physical remote response; that check stays in the client and is not sent to the server. The service stores neither a hub address nor an access token. Commands cover light and switch power, light brightness, climate temperature (16–35), mode and fan speed, and media-player volume, mute, source and playback. Out-of-range or non-allowlisted commands return 400. There is no scene command. A command updates that household’s device snapshot, writes a command log, and emits device.state through the outbox. The service does not open a Home Assistant connection or a hub WebSocket. POST /api/iot/devices/{id}/test always returns a local diagnosis for an existing device: ok=true and realHardware=false. Delete removes only that one IR device. There is no unbind endpoint, and nothing clears a household’s snapshots in bulk. Compose still passes FAMILY_IOT_ALLOWED_HOSTS and FAMILY_IOT_ENCRYPTION_KEY; the current iot service does not read them. Both home and ledger have Dockerfiles, compose services and Prometheus scrape jobs on ports 8092 and 8093. The admin console still has no screen for either.</p>
     <p>The assistant stays off until a model is configured. Unconfigured chat returns 503. Calls default to WebRTC mesh, one-to-one and up to eight people. LiveKit SFU join tokens are implemented and stay off unless enabled: the cap is then 20, the token is issued only to a participant of that household’s live call, and turning the flag off returns the service to mesh. This repository does not record a production load test. Recordings are still mixed on the device. WeChat subscribe-message templates for medication and follow-up reminders are not connected.</p>
-    <p>The repo now includes nine Prometheus alert rules, an Alertmanager config, and backup plus isolated-database restore drill scripts. Those files are not a completed production drill. Still open before launch: MySQL and Nacos integration, real SMS or WeChat identity, object storage, public TURN tests, a production SFU load test, mini program device regression, and running the alert and backup drills against the real environment.</p>
+    <p>The repo now includes fifteen Prometheus alert rules in six groups, an Alertmanager config, and backup plus isolated-database restore drill scripts. Those files are not a completed production drill. Still open before launch: MySQL and Nacos integration, real SMS or WeChat identity, object storage, public TURN tests, a production SFU load test, mini program device regression, and running the alert and backup drills against the real environment.</p>
     <p><a href="https://github.com/wangBoYi972/family-platform">github.com/wangBoYi972/family-platform</a></p>
   </section>
 

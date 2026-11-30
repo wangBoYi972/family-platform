@@ -119,165 +119,262 @@
   var iotRoot = q("[data-iot]");
   if (iotRoot) {
     var devices = [
-      { id: "light.living_room_main", name: "客厅主灯", area: "客厅", type: "light", source: "HUB", on: true, brightness: 80 },
-      { id: "climate.living_room_ac", name: "客厅空调", area: "客厅", type: "climate", source: "HUB", on: true, temp: 26, mode: "cool", fan: "auto" },
-      { id: "media_player.living_room_tv", name: "客厅电视", area: "客厅", type: "media_player", source: "HUB", on: false, volume: 30, muted: false, channel: "HDMI 1" },
-      { id: "sensor.living_room_temp", name: "客厅温度", area: "客厅", type: "sensor", source: "HUB", value: "24.5°C" },
-      { id: "switch.bedroom_humidifier", name: "加湿器", area: "主卧", type: "switch", source: "HUB", on: true }
+      { id: "ir.light.living01", name: "客厅主灯", brand: "飞利浦", area: "客厅", type: "light", on: true, brightness: 80 },
+      { id: "ir.climate.living01", name: "客厅空调", brand: "格力", area: "客厅", type: "climate", on: true, temp: 26, mode: "cool", fan: "auto" },
+      { id: "ir.media.living01", name: "客厅电视", brand: "索尼", area: "客厅", type: "media_player", on: false, volume: 30, muted: false, channel: "HDMI 1", paused: false },
+      { id: "ir.sensor.living01", name: "客厅温度", brand: "传感器", area: "客厅", type: "sensor", value: "24.5°C" },
+      { id: "ir.switch.bed01", name: "加湿器", brand: "智能插座", area: "主卧", type: "switch", on: true }
     ];
+    var view = "list";
     var selectedId = null;
-    var iotLog = "演示中枢：命令只改本地快照。发现结果只有状态文案，不带地址和令牌。";
+    var seq = 2;
+    var iotLog = "示例数据只在这个页面里改。产品里的命令更新本家庭快照并写命令日志，不连接中枢。";
+    var addForm = { name: "书房台灯", type: "light", brand: "", area: "" };
+    var irPhase = "idle";
     var modes = ["cool", "heat", "dry", "fan_only", "auto", "off"];
-    var modeLabel = { cool: "制冷", heat: "制热", dry: "除湿", fan_only: "送风", auto: "自动", off: "关闭" };
+    var modeLabel = { cool: "制冷", heat: "制热", dry: "除湿", fan_only: "送风", auto: "自动", off: "关闭", low: "低速", mid: "中速", high: "高速" };
     var fans = ["auto", "low", "mid", "high"];
+    var typeLabel = { light: "灯", switch: "插座 / 开关", climate: "空调", media_player: "电视 / 音响", sensor: "传感器" };
+    var icons = { light: "💡", switch: "🔌", climate: "❄️", media_player: "📺", sensor: "📊" };
     function findDevice(id) { return devices.find(function (item) { return item.id === id; }); }
     function summary(item) {
       if (item.type === "sensor") return item.value;
       if (item.type === "climate") return (item.on ? modeLabel[item.mode] : "关闭") + " " + item.temp + "°C";
-      if (item.type === "media_player") return (item.on ? "开" : "关") + " · " + item.channel + " · " + item.volume + "%";
-      if (item.type === "light" && item.on) return "开 · 亮度 " + item.brightness + "%";
-      return item.on ? "开" : "关";
+      if (item.type === "media_player") {
+        var play = item.paused ? "已暂停" : (item.on ? "播放中" : "已关闭");
+        return play + " · " + item.channel + " · " + item.volume + "%";
+      }
+      if (item.type === "light" && item.on) return "已开启 · 亮度 " + item.brightness + "%";
+      return item.on ? "已开启" : "已关闭";
+    }
+    function readAddForm() {
+      var name = q("[data-add-name]", iotRoot);
+      var type = q("[data-add-type]", iotRoot);
+      var brand = q("[data-add-brand]", iotRoot);
+      var area = q("[data-add-area]", iotRoot);
+      if (name) addForm.name = name.value;
+      if (type) addForm.type = type.value;
+      if (brand) addForm.brand = brand.value;
+      if (area) addForm.area = area.value;
     }
     function renderIot() {
-      var html = '<p class="demo-flag">示例界面 · 演示数据 · 卡片列表</p>';
-      if (!selectedId) {
-        html += '<div class="device-grid">';
-        devices.forEach(function (item) {
-          html += '<button type="button" class="device-card' + (item.on ? " on" : "") + '" data-open="' + esc(item.id) + '">';
-          html += '<span><span class="name">' + esc(item.name) + '</span><span class="sub">' + esc(item.area) + " · " + esc(item.source) + " · " + esc(summary(item)) + "</span></span>";
-          html += "</button>";
+      var html = '<p class="demo-flag">示例界面 · 演示数据 · 红外直控</p>';
+      if (view === "add") {
+        html += '<div class="check-row"><strong>添加设备</strong><button type="button" class="mini-btn" data-back>返回列表</button></div>';
+        html += '<p class="demo-note">录入要用红外遥控的家电。确认看到物理响应后才能加入。这一步在示例里只改按钮状态。</p>';
+        html += '<form class="iot-form" data-iot-form>';
+        html += '<label>设备名称<input data-add-name maxlength="64" value="' + esc(addForm.name) + '" /></label>';
+        html += '<label>设备类型<select data-add-type>';
+        ["light", "switch", "climate", "media_player", "sensor"].forEach(function (type) {
+          html += '<option value="' + type + '"' + (addForm.type === type ? " selected" : "") + ">" + typeLabel[type] + "</option>";
         });
-        html += '</div><div class="scene-row">';
-        html += '<button type="button" class="mini-btn" data-add-manual>添加手动设备</button>';
-        ["离家模式", "影院模式"].forEach(function (name) {
-          html += '<button type="button" class="scene-btn" data-scene="' + esc(name) + '">' + esc(name) + "</button>";
-        });
-        html += "</div>";
-      } else {
+        html += "</select></label>";
+        html += '<label>品牌（选填）<input data-add-brand maxlength="64" value="' + esc(addForm.brand) + '" placeholder="如：格力" /></label>';
+        html += '<label>所在区域（选填）<input data-add-area maxlength="32" value="' + esc(addForm.area) + '" placeholder="如：客厅" /></label>';
+        html += "</form>";
+        html += '<div class="scene-row"><button type="button" class="mini-btn" data-ir-start' + (irPhase === "passed" ? " disabled" : "") + ">开始红外验证</button>";
+        if (irPhase === "await") {
+          html += '<button type="button" class="mini-btn" data-ir-no>没反应，重试</button>';
+          html += '<button type="button" class="mini-btn" data-ir-yes>有响应，验证通过</button>';
+        }
+        var ready = irPhase === "passed" && addForm.name.trim();
+        html += '<button type="button" class="mini-btn" data-ir-save' + (ready ? "" : " disabled") + ">加入家庭</button></div>";
+      } else if (view === "detail") {
         var item = findDevice(selectedId);
-        if (!item) selectedId = null;
+        if (!item) { view = "list"; selectedId = null; }
         else {
           html += '<div class="check-row"><strong>设备明细</strong><button type="button" class="mini-btn" data-back>返回列表</button></div>';
-          html += '<p class="demo-note">' + esc(item.name) + " · " + esc(item.type) + " · " + esc(item.source) + "</p>";
+          html += '<p class="demo-note">' + icons[item.type] + " " + esc(item.name) + " · " + esc(item.brand || typeLabel[item.type]) + " · " + esc(item.area) + " · IR</p>";
+          html += '<p class="demo-note">' + esc(item.id) + "</p>";
           if (item.type === "sensor") {
             html += '<p class="sensor">' + esc(item.value) + "</p>";
+            html += '<p class="demo-note">传感器只读，没有开关命令。</p>';
           } else if (item.type === "climate") {
-            html += '<div class="check-row"><span>温度 ' + item.temp + '°C（16–35）</span><span>';
-            html += '<button type="button" class="mini-btn" data-temp="-1">-</button> <button type="button" class="mini-btn" data-temp="1">+</button></span></div>';
+            html += '<div class="check-row"><span>' + summary(item) + '</span><button type="button" class="switch-pill" data-iot-toggle="' + esc(item.id) + '" aria-pressed="' + (item.on ? "true" : "false") + '" aria-label="开关空调"><span class="knob"></span></button></div>';
+            html += '<div class="check-row"><span>目标温度 ' + item.temp + "°C（16–35）</span><span>";
+            html += '<button type="button" class="mini-btn" data-temp="-1">−</button> <button type="button" class="mini-btn" data-temp="1">＋</button></span></div>';
             html += '<div class="pills">';
             modes.forEach(function (mode) {
               html += '<button type="button" class="chip" data-mode="' + mode + '" aria-pressed="' + (item.mode === mode ? "true" : "false") + '">' + modeLabel[mode] + "</button>";
             });
             html += "</div><div class=\"pills\">";
             fans.forEach(function (fan) {
-              html += '<button type="button" class="chip" data-fan="' + fan + '" aria-pressed="' + (item.fan === fan ? "true" : "false") + '">风速 ' + fan + "</button>";
+              html += '<button type="button" class="chip" data-fan="' + fan + '" aria-pressed="' + (item.fan === fan ? "true" : "false") + '">' + modeLabel[fan] + "</button>";
             });
             html += "</div>";
           } else if (item.type === "media_player") {
-            html += '<div class="check-row"><span>' + (item.on ? "播放中" : "已关闭") + "</span>";
-            html += '<button type="button" class="switch-pill" data-iot-toggle="' + esc(item.id) + '" aria-pressed="' + (item.on ? "true" : "false") + '" aria-label="开关电视"><span class="knob"></span></button></div>';
+            html += '<div class="check-row"><span>' + summary(item) + '</span><button type="button" class="switch-pill" data-iot-toggle="' + esc(item.id) + '" aria-pressed="' + (item.on ? "true" : "false") + '" aria-label="开关电视"><span class="knob"></span></button></div>';
             html += '<div class="check-row"><span>音量 ' + item.volume + "%</span><span>";
-            html += '<button type="button" class="mini-btn" data-vol="-10">-</button> <button type="button" class="mini-btn" data-vol="10">+</button></span></div>';
-            html += '<div class="scene-row"><button type="button" class="mini-btn" data-mute>' + (item.muted ? "取消静音" : "静音") + '</button>';
+            html += '<button type="button" class="mini-btn" data-vol="-10">−</button> <button type="button" class="mini-btn" data-vol="10">＋</button></span></div>';
+            html += '<div class="scene-row"><button type="button" class="mini-btn" data-mute>' + (item.muted ? "取消静音" : "静音") + "</button>";
+            html += '<button type="button" class="mini-btn" data-media="prev">上一曲</button>';
+            html += '<button type="button" class="mini-btn" data-media="toggle">' + (item.paused ? "播放" : "暂停") + "</button>";
+            html += '<button type="button" class="mini-btn" data-media="next">下一曲</button></div>';
+            html += '<div class="scene-row">';
             ["HDMI 1", "HDMI 2", "TV"].forEach(function (channel) {
               html += '<button type="button" class="chip" data-channel="' + esc(channel) + '" aria-pressed="' + (item.channel === channel ? "true" : "false") + '">' + esc(channel) + "</button>";
             });
             html += "</div>";
           } else {
             html += '<div class="check-row"><span>' + summary(item) + '</span><button type="button" class="switch-pill" data-iot-toggle="' + esc(item.id) + '" aria-pressed="' + (item.on ? "true" : "false") + '" aria-label="开关"><span class="knob"></span></button></div>';
+            if (item.type === "light" && item.on) {
+              html += '<div class="check-row"><span>亮度 ' + item.brightness + '%</span><span>';
+              html += '<button type="button" class="mini-btn" data-bright="-10">−</button> <button type="button" class="mini-btn" data-bright="10">＋</button></span></div>';
+            }
           }
-          html += '<div class="scene-row"><button type="button" class="mini-btn" data-test>测试响应</button>';
-          if (item.source === "MANUAL") html += '<button type="button" class="mini-btn" data-remove>删除手动设备</button>';
-          html += "</div>";
+          html += '<div class="scene-row"><button type="button" class="mini-btn" data-test>检测连接状态</button></div>';
+          html += '<p class="demo-note">探测结果是本地说明。产品里 realHardware 固定为 false，服务不向硬件发请求。</p>';
         }
+      }
+      if (view === "list") {
+        html += '<div class="scene-row"><span class="chip">红外控制</span><button type="button" class="mini-btn" data-add>＋ 添加设备</button></div>';
+        var areas = [];
+        devices.forEach(function (item) {
+          var bucket = areas.find(function (area) { return area.name === item.area; });
+          if (!bucket) { bucket = { name: item.area, items: [] }; areas.push(bucket); }
+          bucket.items.push(item);
+        });
+        if (!areas.length) html += '<p class="demo-note">还没有设备。点「添加设备」录入一台红外家电。产品不会预置 demo 设备。</p>';
+        areas.forEach(function (area) {
+          html += '<p class="area-label"><span>' + esc(area.name) + "</span><span>" + area.items.length + " 台</span></p>";
+          html += '<div class="device-grid">';
+          area.items.forEach(function (item) {
+            html += '<button type="button" class="device-card' + (item.on ? " on" : "") + '" data-open="' + esc(item.id) + '">';
+            html += '<span><span class="name">' + icons[item.type] + " " + esc(item.name) + '</span><span class="sub">' + esc(item.brand || typeLabel[item.type]) + " · " + esc(summary(item)) + "</span></span>";
+            html += "</button>";
+          });
+          html += "</div>";
+        });
       }
       html += '<p class="log-line" role="status">' + esc(iotLog) + "</p>";
       iotRoot.innerHTML = html;
     }
-    function applyScene(name) {
-      devices.forEach(function (item) {
-        if (item.type === "sensor") return;
-        item.on = false;
-        if (item.type === "climate") item.mode = "off";
-      });
-      if (name === "影院模式") {
-        var strip = findDevice("light.living_room_main");
-        var tv = findDevice("media_player.living_room_tv");
-        if (strip) { strip.on = true; strip.brightness = 18; }
-        if (tv) { tv.on = true; tv.channel = "HDMI 1"; tv.volume = 30; }
-      }
-      iotLog = "已触发「" + name + "」。演示数据只改本地快照；真实中枢的状态变化会经 WebSocket 回写。";
-    }
+    iotRoot.addEventListener("submit", function (event) {
+      if (event.target.closest("[data-iot-form]")) event.preventDefault();
+    });
     iotRoot.addEventListener("click", function (event) {
+      if (view === "add") readAddForm();
       var open = event.target.closest("[data-open]");
       var back = event.target.closest("[data-back]");
       var toggleBtn = event.target.closest("[data-iot-toggle]");
-      var sceneBtn = event.target.closest("[data-scene]");
       var tempBtn = event.target.closest("[data-temp]");
       var modeBtn = event.target.closest("[data-mode]");
       var fanBtn = event.target.closest("[data-fan]");
       var volBtn = event.target.closest("[data-vol]");
       var muteBtn = event.target.closest("[data-mute]");
       var channelBtn = event.target.closest("[data-channel]");
+      var mediaBtn = event.target.closest("[data-media]");
+      var brightBtn = event.target.closest("[data-bright]");
       var testBtn = event.target.closest("[data-test]");
-      var addBtn = event.target.closest("[data-add-manual]");
-      var removeBtn = event.target.closest("[data-remove]");
-      if (open) selectedId = open.getAttribute("data-open");
-      if (back) selectedId = null;
+      var addBtn = event.target.closest("[data-add]");
+      var irStart = event.target.closest("[data-ir-start]");
+      var irYes = event.target.closest("[data-ir-yes]");
+      var irNo = event.target.closest("[data-ir-no]");
+      var irSave = event.target.closest("[data-ir-save]");
+      var changed = false;
+      if (open) { selectedId = open.getAttribute("data-open"); view = "detail"; changed = true; }
+      if (back) { view = "list"; selectedId = null; changed = true; }
+      if (addBtn) { view = "add"; irPhase = "idle"; changed = true; iotLog = "先填写名称，再确认红外响应。服务端不接收这次确认。"; }
       if (toggleBtn) {
         var found = findDevice(toggleBtn.getAttribute("data-iot-toggle"));
-        if (found) {
+        if (found && found.type !== "sensor") {
           found.on = !found.on;
+          if (found.type === "climate") {
+            found.mode = found.on ? (found.mode === "off" ? "cool" : found.mode) : "off";
+          }
+          if (found.type === "media_player" && !found.on) found.paused = false;
           iotLog = found.type + "." + (found.on ? "turn_on" : "turn_off") + " · " + found.name;
+          changed = true;
         }
       }
-      if (sceneBtn) applyScene(sceneBtn.getAttribute("data-scene"));
       if (tempBtn) {
-        var ac = findDevice("climate.living_room_ac");
+        var ac = findDevice(selectedId);
         var next = ac.temp + Number(tempBtn.getAttribute("data-temp"));
         if (next < 16 || next > 35) iotLog = "climate.set_temperature 被拒绝：温度必须在 16–35，接口返回 400。";
         else { ac.temp = next; ac.on = true; if (ac.mode === "off") ac.mode = "cool"; iotLog = "climate.set_temperature · " + next + "°C"; }
+        changed = true;
       }
       if (modeBtn) {
-        var climate = findDevice("climate.living_room_ac");
+        var climate = findDevice(selectedId);
         climate.mode = modeBtn.getAttribute("data-mode");
         climate.on = climate.mode !== "off";
         iotLog = "climate.set_hvac_mode · " + climate.mode;
+        changed = true;
       }
       if (fanBtn) {
-        findDevice("climate.living_room_ac").fan = fanBtn.getAttribute("data-fan");
+        findDevice(selectedId).fan = fanBtn.getAttribute("data-fan");
         iotLog = "climate.set_fan_mode · " + fanBtn.getAttribute("data-fan");
+        changed = true;
       }
       if (volBtn) {
-        var tv = findDevice("media_player.living_room_tv");
-        tv.volume = Math.max(0, Math.min(100, tv.volume + Number(volBtn.getAttribute("data-vol"))));
-        iotLog = "media_player.volume_set · " + (tv.volume / 100).toFixed(1);
+        var tv = findDevice(selectedId);
+        var level = Math.max(0, Math.min(100, tv.volume + Number(volBtn.getAttribute("data-vol"))));
+        tv.volume = level;
+        iotLog = "media_player.volume_set · " + (level / 100).toFixed(2);
+        changed = true;
       }
       if (muteBtn) {
         var player = findDevice(selectedId);
         player.muted = !player.muted;
-        iotLog = "media_player.volume_mute · " + (player.muted ? "静音" : "取消静音");
+        iotLog = "media_player.volume_mute · " + player.muted;
+        changed = true;
       }
       if (channelBtn) {
         findDevice(selectedId).channel = channelBtn.getAttribute("data-channel");
         iotLog = "media_player.select_source · " + channelBtn.getAttribute("data-channel");
+        changed = true;
+      }
+      if (mediaBtn) {
+        var media = findDevice(selectedId);
+        var action = mediaBtn.getAttribute("data-media");
+        if (action === "toggle") {
+          media.paused = !media.paused;
+          media.on = true;
+          iotLog = media.paused ? "media_player.media_pause" : "media_player.media_play";
+        } else {
+          media.on = true;
+          iotLog = action === "next" ? "media_player.media_next_track" : "media_player.media_previous_track";
+        }
+        changed = true;
+      }
+      if (brightBtn) {
+        var lamp = findDevice(selectedId);
+        lamp.brightness = Math.max(0, Math.min(100, lamp.brightness + Number(brightBtn.getAttribute("data-bright"))));
+        lamp.on = true;
+        iotLog = "light.turn_on · brightness " + Math.round(lamp.brightness / 100 * 255);
+        changed = true;
       }
       if (testBtn) {
         var target = findDevice(selectedId);
-        iotLog = "「" + target.name + "」在这个示例里不连接真实硬件。真实中枢设备会改读 Home Assistant 上的当前状态。";
+        iotLog = "「" + target.name + "」连接正常；开关/调控指令经平台下发，由家庭侧红外发射器执行。本页是示例，realHardware=false。";
+        changed = true;
       }
-      if (addBtn) {
-        var id = "manual.light." + devices.length;
-        devices.push({ id: id, name: "自定义台灯", area: "自定义", type: "light", source: "MANUAL", on: false, brightness: 40 });
-        selectedId = id;
-        iotLog = "已添加 MANUAL 设备。只能改删手动设备，同步不会覆盖它。";
+      if (irStart) {
+        if (!addForm.name.trim()) iotLog = "设备名称不能为空。";
+        else { irPhase = "await"; iotLog = "请用遥控器对准设备操作一次，然后确认是否有响应。服务端看不到这一步。"; }
+        changed = true;
       }
-      if (removeBtn) {
-        devices = devices.filter(function (item) { return item.id !== selectedId; });
-        selectedId = null;
-        iotLog = "已删除手动设备。中枢同步来的设备不能从这里删。";
+      if (irYes) { irPhase = "passed"; iotLog = "已确认物理响应。「加入家庭」可以点。请求体仍然只有名称、类型、品牌和区域。"; changed = true; }
+      if (irNo) { irPhase = "idle"; iotLog = "未确认到响应，「加入家庭」保持不可用。"; changed = true; }
+      if (irSave) {
+        if (irPhase !== "passed" || !addForm.name.trim()) iotLog = "名称和红外确认都要有，才能加入。";
+        else {
+          seq += 1;
+          var type = addForm.type;
+          var id = "ir." + type + ".demo0" + seq;
+          var created = { id: id, name: addForm.name.trim(), brand: addForm.brand.trim(), area: addForm.area.trim() || "自定义", type: type, on: false };
+          if (type === "light") created.brightness = 40;
+          if (type === "climate") { created.temp = 26; created.mode = "off"; created.fan = "auto"; }
+          if (type === "media_player") { created.volume = 30; created.muted = false; created.channel = "HDMI 1"; created.paused = false; }
+          if (type === "sensor") created.value = "—";
+          devices.push(created);
+          selectedId = id;
+          view = "detail";
+          iotLog = "已录入 IR 设备 " + id + "。产品不会预置这台设备，也不会把它同步到中枢。";
+        }
+        changed = true;
       }
-      if (open || back || toggleBtn || sceneBtn || tempBtn || modeBtn || fanBtn || volBtn || muteBtn || channelBtn || testBtn || addBtn || removeBtn) renderIot();
+      if (changed) renderIot();
     });
     renderIot();
   }
@@ -419,7 +516,7 @@
       } else if (contentTab === "日历") {
         html += '<article class="task-card"><strong>11 月 28 日 · 家庭日</strong><p class="meta">日历与纪念日在同一服务里。当天纪念日登录后会弹一次，同一天不重复。</p></article>';
       } else {
-        html += '<article class="task-card"><strong>阳台的晚霞</strong><p class="meta">动态与相册、时光轴都属于家庭内容。时光轴可以导出单文件 HTML 纪念册。</p></article>';
+        html += '<article class="task-card"><strong>阳台的晚霞</strong><p class="meta">动态列表顶部的「＋」进入独立发布页。标题和正文必填，最多 9 张图，可见范围固定为家庭。时光轴可以导出单文件 HTML 纪念册。</p></article>';
       }
       contentRoot.innerHTML = html;
     }
@@ -603,8 +700,8 @@
     iot: {
       title: "家居设备",
       id: "family-iot-svc · :8092",
-      body: "每家一条 Home Assistant，或内置演示中枢。私网和本机默认可绑定；公网主机必须出现在 FAMILY_IOT_ALLOWED_HOSTS 里，云元数据地址即使写进白名单也拒绝。接口不回传令牌和中枢地址。",
-      points: ["命令白名单含灯、开关、场景，以及空调的温度、模式、风速，电视音响的音量、静音、频道和播放。空调温度只接受 16–35，越界返回 400。", "启动和绑定真实中枢后会连 WebSocket，状态变化写回快照；演示中枢跳过。这条连接仍要求地址通过私网校验。", "可增删改手动设备，只限本家庭的 MANUAL，同步不会覆盖。当前解绑会清掉该家庭全部设备快照。发现接口只返回状态文案。"],
+      body: "红外直控。没有 Home Assistant 绑定，没有 demo://local，也没有预置设备。成员通过 /api/iot/devices 录入，来源固定为 IR，命令只更新本家庭快照并写命令日志。",
+      points: ["白名单含灯、插座、空调温度 16–35、模式、风速，以及电视音响的音量、静音、频道和播放。越界或非白名单返回 400。没有场景命令。", "状态变化经 Outbox 发出 device.state。服务不连中枢 WebSocket。探测接口对已有设备固定返回 ok=true、realHardware=false。", "删除只删这一台 IR 设备。已经没有解绑接口，也不会按家庭清空快照。编排仍传入的白名单和加密密钥，当前服务不再读取。"],
       chips: [["Maven", "ok"], ["路由 /api/iot", "ok"], ["Dockerfile", "ok"], ["compose", "ok"], ["Prometheus", "ok"]]
     },
     ledger: {
@@ -684,12 +781,12 @@
       points: ["公网穿透和压测仍是上线验收项。"],
       chips: [["compose", "ok"], ["公网压测", "gap"]]
     },
-    hass: {
-      title: "Home Assistant / 演示中枢",
-      id: "家居上游",
-      body: "真实中枢由家庭自己部署，地址必须是本机或私网。没有中枢时可以绑定 demo://local，设备状态留在本地快照。",
-      points: ["演示中枢不发起出站请求。"],
-      chips: [["进程内演示", "ok"], ["真实中枢回写", "gap"]]
+    ir: {
+      title: "家庭侧红外",
+      id: "不在平台进程内",
+      body: "平台不部署 Home Assistant，也不保存中枢地址或令牌。命令在 family-iot-svc 里更新快照。代码把物理遥控留给家庭侧红外发射器，本服务没有出站连接去驱动它。",
+      points: ["没有 demo://local，迁移也不再写入演示设备。"],
+      chips: [["平台内模拟", "ok"], ["中枢绑定", "na"]]
     },
     model: {
       title: "可选模型服务",
