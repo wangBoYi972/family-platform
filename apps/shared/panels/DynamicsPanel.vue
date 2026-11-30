@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import EntryEditor from "./EntryEditor.vue";
-import { request, upload, loadImageUrl } from "@app/utils/request";
+import { request, loadImageUrl } from "@app/utils/request";
 import { pageQuery } from "../paged-list.mjs";
 import { usePagedList } from "../use-paged-list.js";
 import ListMore from "../ListMore.vue";
@@ -17,8 +17,6 @@ const {
   items: entries, loading, loadingMore, exhausted, error: listError,
   refresh, reload, loadMore
 } = usePagedList((page, size) => request(pageQuery(entryPath(), page, size)));
-const publishing = ref(false);
-const composing = ref(false);
 const loadError = computed(() => listError.value?.message || "");
 const liking = ref(new Set());
 async function like(item) {
@@ -29,8 +27,6 @@ async function like(item) {
   finally { liking.value.delete(item.id); }
 }
 function preview(item, index) { uni.previewImage({urls:item.images,current:item.images[index]}); }
-const form = ref({ title: "", body: "" });
-const images = ref([]); // { tempFilePath, name }
 
 /** 逐条把 fileIds 换成可显示的图片地址；单张失败不阻塞列表。 */
 async function hydrate(rows) {
@@ -75,53 +71,6 @@ async function loadMoreDynamics() {
   if (listError.value) uni.showToast({ title: loadError.value || "加载失败", icon: "none" });
 }
 
-function chooseImages() {
-  if(publishing.value) return;
-  const remain = 9 - images.value.length;
-  if (remain <= 0) return uni.showToast({ title: "最多 9 张图片", icon: "none" });
-  uni.chooseImage({
-    count: remain,
-    sizeType: ["compressed"],
-    success: res => {
-      if(!publishing.value) images.value.push(...res.tempFilePaths.slice(0,9-images.value.length).map(p => ({ tempFilePath: p })));
-    }
-  });
-}
-
-function removeImage(index) {
-  if(publishing.value) return;
-  images.value.splice(index, 1);
-}
-
-async function publish() {
-  if (publishing.value) return;
-  const title = form.value.title.trim();
-  const body = form.value.body.trim();
-  if (!title || !body) return uni.showToast({ title: "标题和内容不能为空", icon: "none" });
-  publishing.value = true;
-  try {
-    const fileIds = [];
-    for (const image of images.value) {
-      // 发布失败后重试时复用成功上传的照片。
-      if(!image.id) image.id = (await upload("/files", image.tempFilePath, { visibility: "FAMILY" })).id;
-      fileIds.push(image.id);
-    }
-    await request("/dynamics", {
-      method: "POST",
-      data: { title, body, visibility: "FAMILY", fileIds: fileIds.length ? fileIds.join(",") : undefined }
-    });
-    form.value = { title: "", body: "" };
-    images.value = [];
-    composing.value = false;
-    uni.showToast({ title: "已发布", icon: "none" });
-    await load();
-  } catch (error) {
-    uni.showToast({ title: error.message || "发布失败", icon: "none" });
-  } finally {
-    publishing.value = false;
-  }
-}
-
 let keywordTimer = null;
 watch(keyword, () => {
   // 停顿 300ms 再查，避免每个字符打一次接口
@@ -137,20 +86,6 @@ onUnmounted(() => clearTimeout(keywordTimer));
   <view class="panel">
     <view class="toolbar">
       <text class="section">家庭动态</text>
-      <button size="mini" :disabled="publishing" @click="composing = !composing">{{ composing ? "收起" : "＋ 发布动态" }}</button>
-    </view>
-
-    <view v-if="composing" class="form card">
-      <input v-model="form.title" :disabled="publishing" class="input" maxlength="120" placeholder="动态标题（必填）" />
-      <textarea v-model="form.body" :disabled="publishing" class="textarea" maxlength="10000" placeholder="分享这一刻…（必填）" :auto-height="true" />
-      <view class="image-picker">
-        <view v-for="(image, index) in images" :key="index" class="thumb-wrap">
-          <image :src="image.tempFilePath" class="thumb" mode="aspectFill" />
-          <text class="thumb-remove" @click="removeImage(index)">×</text>
-        </view>
-        <view v-if="images.length < 9" class="thumb-add" @click="chooseImages">＋</view>
-      </view>
-      <button class="primary" :loading="publishing" :disabled="publishing" @click="publish">发布动态</button>
     </view>
 
     <input v-model="keyword" class="input" placeholder="搜索动态标题或内容" />
@@ -185,15 +120,7 @@ onUnmounted(() => clearTimeout(keywordTimer));
 .section{font-size:36rpx;font-weight:600}
 .link{color:var(--family-primary);font-size:28rpx}
 .card{background:rgba(255,255,255,.54);border:1px solid rgba(255,255,255,.8);border-radius:30px;padding:26rpx;box-shadow:0 10px 30px rgba(134,187,255,.22);backdrop-filter:blur(20px)}
-.form{display:flex;flex-direction:column;gap:20rpx}
 .input{height:84rpx;padding:0 24rpx;background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.8);border-radius:30px;box-sizing:border-box;color:#142B53}
-.textarea{width:100%;min-height:160rpx;padding:20rpx 24rpx;background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.8);border-radius:20px;box-sizing:border-box;color:#142B53}
-.primary{margin-top:8rpx;background:#4F7DC6;color:#F4F7FF;border-radius:30px;border:1px solid rgba(255,255,255,.8);box-shadow:0 8px 20px rgba(134,187,255,.45)}
-.image-picker{display:flex;flex-wrap:wrap;gap:16rpx}
-.thumb-wrap{position:relative}
-.thumb{width:150rpx;height:150rpx;border-radius:12rpx;background:var(--c-surface-2)}
-.thumb-remove{position:absolute;top:-12rpx;right:-12rpx;width:40rpx;height:40rpx;line-height:36rpx;text-align:center;background:var(--c-danger);color:var(--c-surface);border-radius:50%;font-size:28rpx}
-.thumb-add{width:150rpx;height:150rpx;line-height:150rpx;text-align:center;background:var(--c-surface-2);color:var(--family-muted);border:1px dashed var(--family-border);border-radius:12rpx;font-size:56rpx}
 .row{display:flex;flex-direction:column;gap:16rpx;background:rgba(255,255,255,.54);border:1px solid rgba(255,255,255,.8);border-radius:30px;padding:28rpx;box-shadow:0 10px 30px rgba(134,187,255,.18);backdrop-filter:blur(20px)}
 .row-head{display:flex;justify-content:space-between;align-items:center;gap:16rpx}
 .row-head :deep(.editor){margin-top:0}

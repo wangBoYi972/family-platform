@@ -19,9 +19,4 @@ family:
   auth:
     jwt-secret: ${FAMILY_JWT_SECRET:local-development-secret-32-characters-min}
   iot:
-    ws-timeout: 10
     command-timeout: 5
-    # 本地开发环境固定密钥，生产必须从环境变量读取。
-    # 注意：TokenEncryptor 按 Base64 解码，明文串会在启动时报 Illegal base64 character；
-    # 这里给的是 "family-iot-local-dev-key-32bytes" 的 Base64。
-    encryption-key: ${FAMILY_IOT_ENCRYPTION_KEY:ZmFtaWx5LWlvdC1sb2NhbC1kZXYta2V5LTMyYnl0ZXM=}

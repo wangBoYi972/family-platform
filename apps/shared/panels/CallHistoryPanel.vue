@@ -203,8 +203,8 @@ defineExpose({ open, close, load });
         <view class="head">
           <text class="title">通话记录</text>
           <view class="head-actions">
-            <button size="mini" :disabled="loading" @click="load">刷新</button>
-            <button size="mini" @click="close">关闭</button>
+            <view class="icon-btn" role="button" aria-label="刷新" @click="load">⟳</view>
+            <view class="icon-btn" role="button" aria-label="关闭" @click="close">×</view>
           </view>
         </view>
         <text class="hint">最近 30 通 · 点一条查看详情</text>
@@ -243,7 +243,7 @@ defineExpose({ open, close, load });
 
       <template v-else>
         <view class="head">
-          <button size="mini" @click="backToList">‹ 返回列表</button>
+          <view class="icon-btn" role="button" aria-label="返回列表" @click="backToList">←</view>
           <text class="title">通话详情</text>
         </view>
         <view class="detail">

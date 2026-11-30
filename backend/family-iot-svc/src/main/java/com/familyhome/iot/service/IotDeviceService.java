@@ -8,7 +8,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 设备/场景管理服务接口
+ * 设备管理服务接口（红外遥控直控）
+ *
+ * <p>不依赖任何中枢：设备由家庭成员自己录入并保存，命令在本服务内模拟红外遥控效果
+ * （更新设备快照状态并记录命令日志）。
  */
 public interface IotDeviceService {
 
@@ -18,46 +21,29 @@ public interface IotDeviceService {
   List<AreaDevicesVO> getDevicesByArea(Long householdId);
 
   /**
-   * 获取所有场景
-   */
-  List<IotDeviceVO> getScenes(Long householdId);
-
-  /**
-   * 同步 Home Assistant 中的所有设备
-   */
-  void syncDevices(Long householdId) throws Exception;
-
-  /**
-   * 更新设备状态（从 WebSocket 事件）
+   * 更新设备状态（命令执行后的本地模拟结果）
    */
   void updateDeviceState(Long householdId, String entityId, String state, Map<String, Object> attributes);
 
   /**
-   * 标记中枢离线，所有设备离线
-   */
-  void markHubOffline(Long householdId);
-
-  /**
-   * 手动添加一个设备（本地模拟，不依赖中枢）
+   * 录入一台红外遥控设备（家庭成员自己保存可操作的设备）
    */
   IotDeviceVO addManualDevice(Long householdId, IotDeviceUpsertDTO dto);
 
   /**
-   * 编辑手动设备。只能编辑 device_source=MANUAL 的设备。
+   * 编辑自录设备。只能编辑 device_source=IR 的设备。
    */
   IotDeviceVO updateManualDevice(Long householdId, String entityId, IotDeviceUpsertDTO dto);
 
   /**
-   * 删除手动设备。只能删除 device_source=MANUAL 的设备。
+   * 删除自录设备。只能删除 device_source=IR 的设备。
    */
   void deleteManualDevice(Long householdId, String entityId);
 
   /**
-   * 探测单台设备是否真实响应。
+   * 探测单台设备响应。
    *
-   * <p>真实中枢设备会实际读取 Home Assistant 上该实体的实时状态；
-   * 手动添加/演示设备返回"本地模拟"说明，不访问任何硬件。
-   * 只能探测本家庭名下的设备。
+   * <p>红外直控模式下全部为本地模拟，不访问任何真实硬件；只能探测本家庭名下的设备。
    */
   DeviceTestResultVO testDevice(Long householdId, String entityId);
 }

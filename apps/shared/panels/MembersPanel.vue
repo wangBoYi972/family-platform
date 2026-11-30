@@ -81,7 +81,7 @@ defineExpose({ load, sync: load });
     <view v-if="profile" class="card profile">
       <view class="avatar">{{ (profile.displayName || "?").slice(0, 1) }}</view>
       <view class="profile-body">
-        <view v-if="!editingName" class="profile-line"><text class="member-name">{{ profile.displayName }}</text><button size="mini" @click="editingName = true">修改昵称</button></view>
+        <view v-if="!editingName" class="profile-line"><text class="member-name">{{ profile.displayName }}</text><view class="icon-btn" role="button" tabindex="0" aria-label="修改昵称" @click="editingName = true">✏️</view></view>
         <view v-else class="profile-line"><input v-model="nickname" class="input" maxlength="64" placeholder="家人看到的名字" :disabled="busy" /><button size="mini" class="primary" :loading="busy" @click="saveNickname">保存</button><button size="mini" :disabled="busy" @click="editingName = false">取消</button></view>
         <text class="member-role">{{ profile.householdName || '我们的家' }} · {{ roleLabel[profile.role] || profile.role }}</text>
       </view>
@@ -100,7 +100,7 @@ defineExpose({ load, sync: load });
             <text class="member-name">{{ item.displayName }}</text>
             <text class="member-role">{{ roleLabel[item.role] || item.role }}</text>
           </view>
-          <button size="mini" @click="chat(item)">聊聊</button>
+          <view class="icon-btn" role="button" aria-label="聊聊" @click="chat(item)">💬</view>
         </view>
       </view>
 

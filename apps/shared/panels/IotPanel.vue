@@ -3,55 +3,15 @@
     <!-- 加载中 -->
     <div v-if="loading" class="mf-empty">正在读取家里的设备…</div>
 
-    <!-- 未配置中枢 -->
-    <template v-else-if="!hubConfigured">
-      <div class="mf-card setup-card mf-rise">
-        <div class="setup-head">
-          <div class="setup-icon">🏠</div>
-          <div class="setup-copy">
-            <div class="setup-title">自动连接家里的智能中枢</div>
-            <div class="setup-desc">
-              App 在后台静默扫描局域网并自动发现家庭中枢，IP 与令牌由底层自动获取，无需手动填写。
-              连上以后，家里每个人都能控制灯、空调、电视和音响。
-            </div>
-          </div>
-        </div>
-
-        <!-- 只显示扫描状态，绝不出现地址 / 令牌输入框 -->
-        <div class="hub-discover" :class="hubScanState">
-          <span class="hub-icon">{{ hubScanIcon }}</span>
-          <div class="hub-copy">
-            <b>{{ hubScanTitle }}</b>
-            <span>{{ hubScanMessage }}</span>
-          </div>
-        </div>
-        <button v-if="hubScanState === 'failed'" class="ghost-btn rescan-btn" :disabled="hubScanning" @click="autoDiscoverHub">重新扫描</button>
-
-        <p v-if="error" class="error-line">{{ error }}</p>
-
-        <div class="demo-block">
-          <span class="demo-hint">暂时没有真实中枢？可先用演示设备体验界面效果；手动添加的设备为本地模拟，不能控制真实硬件。</span>
-          <div class="demo-actions">
-            <button class="ghost-btn demo-btn" :disabled="binding" @click="bindDemo">
-              {{ binding ? "准备中…" : "用演示设备体验" }}
-            </button>
-            <button class="solid-btn demo-btn" @click="openAddDialog">添加设备</button>
-          </div>
-        </div>
-      </div>
-    </template>
-
-    <!-- 已配置中枢 -->
     <template v-else>
       <div class="panel-bar">
-        <span class="mf-chip">{{ hubIsDemo ? "演示设备" : "已连接中枢" }}</span>
+        <span class="mf-chip">红外控制</span>
         <div class="panel-bar-actions">
           <button class="mini-btn solid-mini" @click="openAddDialog">＋ 添加设备</button>
-          <button class="mini-btn" @click="showUnbindConfirm = true">更换中枢</button>
         </div>
       </div>
 
-      <div v-if="hubOffline" class="offline-banner">⚠️ 中枢暂时连不上，设备状态可能不是最新的（手动设备不受影响）</div>
+      <div v-if="hubOffline" class="offline-banner">⚠️ 设备暂时都离线了，状态可能不是最新的</div>
       <p v-if="error" class="error-line">{{ error }}</p>
 
       <div v-if="loadError" class="mf-empty">{{ loadError }}</div>
@@ -86,43 +46,16 @@
 
         <div v-if="!areaKeys.length" class="mf-empty">
           <span class="mf-empty__mark">🛋️</span>
-          <span>还没有设备，点「添加设备」自动发现中枢</span>
-        </div>
-
-        <div v-if="scenes.length" class="area-block">
-          <div class="mf-section"><span class="mf-section__title">场景</span></div>
-          <div class="scenes-grid">
-            <button
-              v-for="scene in scenes"
-              :key="scene.entityId"
-              class="scene-btn"
-              :disabled="hubOffline || pending[scene.entityId]"
-              @click="activateScene(scene)"
-            >
-              {{ scene.deviceName || scene.entityId }}
-            </button>
-          </div>
+          <span>还没有设备，点「添加设备」用红外配对空调、电视等家电</span>
         </div>
       </template>
-
-      <!-- 解绑确认 -->
-      <div v-if="showUnbindConfirm" class="modal-overlay" @click.self="showUnbindConfirm = false">
-        <div class="mf-card modal-card">
-          <p class="modal-title">解绑当前中枢？</p>
-          <p class="modal-desc">中枢同步的设备会清空；你手动添加的设备会保留。</p>
-          <div class="modal-actions">
-            <button class="ghost-btn" @click="showUnbindConfirm = false">取消</button>
-            <button class="danger-btn" @click="unbindHub">确认解绑</button>
-          </div>
-        </div>
-      </div>
     </template>
 
     <!-- ============ 设备明细（点击卡片进入） ============ -->
     <div v-if="detailDevice" class="detail-overlay" @click.self="closeDetail">
       <div class="detail-sheet">
         <div class="detail-head">
-          <button class="back-btn" @click="closeDetail">‹ 返回</button>
+          <view class="icon-btn back-icon" role="button" aria-label="返回" @click="closeDetail">←</view>
           <span class="detail-title">设备明细</span>
           <span class="detail-entity">{{ detailDevice.entityId }}</span>
         </div>
@@ -259,18 +192,17 @@
         <div class="detail-section test-section">
           <div class="section-label">连接诊断</div>
           <button
-            v-if="!hubIsDemo"
             class="ghost-btn test-btn"
             :disabled="testingDevice === detailDevice.entityId"
             @click="testDevice(detailDevice)"
           >{{ testingDevice === detailDevice.entityId ? "诊断中…" : "检测连接状态" }}</button>
           <div v-if="testResult" class="test-result" :class="{ fail: !testResult.ok }">
-            <span class="test-badge" :class="{ real: testResult.realHardware, sim: !testResult.realHardware }">
-              {{ testResult.realHardware ? (testResult.ok ? "响应正常" : "无响应") : "本地模拟" }}
+            <span class="test-badge" :class="{ real: testResult.ok, sim: !testResult.ok }">
+              {{ testResult.ok ? "连接正常" : "无响应" }}
             </span>
             <span class="test-msg">{{ testResult.message }}</span>
           </div>
-          <p class="test-hint">设备已绑定并纳入家庭设备体系，日常开关与调控<b>直接走网络、不再依赖红外</b>；上方明细里可直接调温度 / 频道 / 音量。此按钮仅用于诊断中枢连接。</p>
+          <p class="test-hint">设备已绑定并纳入家庭设备体系，日常开关与调控<b>直接走网络、不再依赖红外</b>；上方明细里可直接调温度 / 频道 / 音量。此按钮仅用于诊断红外网关连接。</p>
         </div>
 
         <div class="detail-footnote">点空白处或「返回」关闭明细</div>
@@ -281,71 +213,59 @@
     <div v-if="showDeviceDialog" class="modal-overlay" @click.self="closeDeviceDialog">
       <div class="mf-card modal-card device-dialog add-modal">
         <p class="modal-title">添加设备</p>
+        <p class="modal-desc">录入要用红外遥控的家电；加入前需确认设备对遥控操作有物理响应。</p>
 
-        <!-- 后台自动发现中枢 → 设备配网 → 用户确认红外验证 → 纳入家庭 -->
-          <p class="modal-desc">添加设备<b>无需填写地址或令牌</b>：进入页面后 App 在后台静默扫描局域网、自动发现家庭中枢并建立连接。设备必须由你确认红外响应后才能加入家庭。</p>
-          <div class="add-steps">
-            <span class="add-step" :class="{ done: addStage >= 1 }">① 自动发现中枢</span><span class="add-step-line"></span>
-            <span class="add-step" :class="{ done: addStage >= 2 }">② 设备配网</span><span class="add-step-line"></span>
-            <span class="add-step" :class="{ done: addStage >= 3 }">③ 红外验证</span><span class="add-step-line"></span>
-            <span class="add-step" :class="{ done: addStage >= 4 }">④ 纳入家庭</span>
-          </div>
+        <div class="add-form">
+          <label class="field">
+            <span class="field-label">设备名称</span>
+            <input class="field-input" v-model="form.deviceName" maxlength="64" placeholder="如：客厅空调" />
+          </label>
+          <label class="field">
+            <span class="field-label">设备类型</span>
+            <select class="field-input" v-model="form.entityType">
+              <option value="light">灯</option>
+              <option value="switch">插座 / 开关</option>
+              <option value="climate">空调</option>
+              <option value="media_player">电视 / 音响</option>
+              <option value="sensor">传感器</option>
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">品牌（选填）</span>
+            <input class="field-input" v-model="form.brand" maxlength="64" placeholder="如：格力" />
+          </label>
+          <label class="field">
+            <span class="field-label">所在区域（选填）</span>
+            <input class="field-input" v-model="form.areaName" maxlength="32" placeholder="如：客厅" />
+          </label>
+        </div>
 
-          <!-- 中枢发现状态：只显示状态文字，绝无输入框 -->
-          <div class="hub-discover" :class="hubScanState">
-            <span class="hub-icon">{{ hubScanIcon }}</span>
-            <div class="hub-copy">
-              <b>{{ hubScanTitle }}</b>
-              <span>{{ hubScanMessage }}</span>
+        <div class="ir-verify">
+          <div class="ir-verify-label">红外验证（强制）</div>
+          <p class="ir-verify-tip">用遥控器对准设备操作一次，确认设备有闪烁 / 蜂鸣等响应后，才能加入家庭。</p>
+          <button class="ghost-btn ir-test-btn" :disabled="irTesting || irVerified" @click="emitIrTest">
+            {{ irVerified ? "✓ 已验证" : irTesting ? "等待你确认…" : "开始红外验证" }}
+          </button>
+
+          <div v-if="irAwaitingConfirm" class="ir-confirm">
+            <p>请观察设备：<b>刚才是否闪烁 / 蜂鸣？</b></p>
+            <div class="ir-confirm-actions">
+              <button class="ghost-btn" @click="confirmIrResponse(false)">没反应，重试</button>
+              <button class="solid-btn" @click="confirmIrResponse(true)">有响应，验证通过</button>
             </div>
           </div>
-          <button v-if="hubScanState === 'failed'" class="ghost-btn rescan-btn" :disabled="hubScanning" @click="autoDiscoverHub">重新扫描</button>
+          <p v-if="irResultText" class="ir-verify-result" :class="irResultClass">{{ irResultText }}</p>
+        </div>
 
-          <template v-if="hubScanState === 'found'">
-            <p class="pair-tip">请让待添加的设备处于<b>配网状态</b>（长按配网键、指示灯闪烁）。App 会自动发现待绑定设备。</p>
-            <button class="ghost-btn rescan-btn" @click="refreshDiscoveredDevices">重新发现待绑定设备</button>
-
-            <div v-if="discoveredDevices.length" class="disc-list">
-              <div
-                v-for="d in discoveredDevices"
-                :key="d.entityId"
-                class="disc-row"
-                :class="{ selected: irCurrentId === d.entityId }"
-                @click="selectIrDevice(d.entityId)"
-              >
-                <div class="disc-info">
-                  <b>{{ d.deviceName || d.entityId }}</b>
-                  <span>{{ typeLabel(d.entityType) }} · {{ d.brand || '—' }} · {{ d.areaName || '未分组' }}</span>
-                </div>
-                <span v-if="irResult(d) === 'ok'" class="ir-badge ok">✓ 验证通过</span>
-                <span v-else-if="irResult(d) === 'fail'" class="ir-badge fail">✗ 未响应</span>
-                <span v-else class="ir-badge pending">待验证</span>
-              </div>
-            </div>
-
-            <div class="ir-verify">
-              <div class="ir-verify-label">红外验证（强制阻断）</div>
-              <p class="ir-verify-tip">当前验证：<b>{{ irCurrentName }}</b>。点「红外测试」发射指令后，需由你确认设备是否闪烁 / 蜂鸣。</p>
-              <button class="ghost-btn ir-test-btn" :disabled="irTesting || !irCurrentId" @click="emitIrTest">
-                {{ irTesting ? "已发射，等待你确认…" : "红外测试" }}
-              </button>
-
-              <div v-if="irAwaitingConfirm" class="ir-confirm">
-                <p>请观察设备：<b>刚才是否闪烁 / 蜂鸣？</b><br />红外为单向发射，系统无法自动检测，需由你确认。</p>
-                <div class="ir-confirm-actions">
-                  <button class="ghost-btn" @click="confirmIrResponse(false)">没反应，重试</button>
-                  <button class="solid-btn" @click="confirmIrResponse(true)">有响应，验证通过</button>
-                </div>
-              </div>
-              <p v-if="irResultText" class="ir-verify-result" :class="irResultClass">{{ irResultText }}</p>
-
-              <button class="solid-btn full-btn" :disabled="irVerifiedCount === 0" @click="finishIrAdd">
-                下一步 · 加入家庭（{{ irVerifiedCount }}）
-              </button>
-            </div>
-            <p class="bind-note">加入家庭后，家庭成员在 App 内<b>直接通过网络下发指令</b>开关与调控，<b>不再使用红外</b>；设备明细里可调温度 / 频道 / 音量。</p>
-          </template>
-        <div class="modal-actions"><button class="ghost-btn" @click="closeDeviceDialog">取消</button></div>
+        <p class="bind-note">加入后，家庭成员在 App 内下发开关与调控指令，设备状态由平台记录并同步给全家。</p>
+        <div class="modal-actions">
+          <button class="ghost-btn" @click="closeDeviceDialog">取消</button>
+          <button
+            class="solid-btn"
+            :disabled="adding || !irVerified || !form.deviceName"
+            @click="submitDevice"
+          >{{ adding ? "添加中…" : "加入家庭" }}</button>
+        </div>
       </div>
     </div>
   </div>
@@ -360,8 +280,6 @@ import {
   getCurrentSource, getMediaTitle, isTv, modeLabel,
 } from "./iot-logic.mjs";
 
-const DEMO_HUB = { baseUrl: "demo://local", accessToken: "demo" };
-
 const BRAND_FALLBACK = {
   light: "智能照明", switch: "智能插座", sensor: "传感器",
   climate: "智能空调", media_player: "智能影音", scene: "场景",
@@ -373,30 +291,22 @@ export default {
   data() {
     return {
       loading: true,
-      hubConfigured: false,
-      hubIsDemo: false,
-      binding: false,
-      hubScanState: "scanning",
-      hubScanning: false,
       error: "",
       loadError: "",
       devicesByArea: {},
-      scenes: [],
       pending: {},
       dragPct: {},
       dragging: null,
-      showUnbindConfirm: false,
       pollTimer: null,
       detailDevice: null,
       showDeviceDialog: false,
+      adding: false,
+      form: { deviceName: "", entityType: "light", brand: "", areaName: "" },
       testResult: null,
       testingDevice: null,
-      addStage: 0,
-      discoveredDevices: [],
-      irResults: {},
-      irCurrentId: null,
       irTesting: false,
       irAwaitingConfirm: false,
+      irVerified: false,
       irResultText: "",
       irResultClass: "",
     };
@@ -408,30 +318,7 @@ export default {
     },
     hubOffline() {
       const all = this.areaKeys.flatMap(area => this.devicesByArea[area] || []);
-      const hubDevices = all.filter(d => d.deviceSource !== "MANUAL");
-      return hubDevices.length > 0 && hubDevices.every(d => d.isOnline === false);
-    },
-    hubScanIcon() {
-      if (this.hubScanState === "found") return "✓";
-      if (this.hubScanState === "failed") return "✗";
-      return "◎";
-    },
-    hubScanTitle() {
-      if (this.hubScanState === "found") return "已自动发现家庭中枢";
-      if (this.hubScanState === "failed") return "未发现家庭中枢";
-      return "正在扫描局域网…";
-    },
-    hubScanMessage() {
-      if (this.hubScanState === "found") return "已静默建立连接，无需填写地址或令牌";
-      if (this.hubScanState === "failed") return "请检查中枢是否通电/连接同一WiFi";
-      return "正在自动发现家庭中枢，请稍候";
-    },
-    irCurrentName() {
-      const d = this.discoveredDevices.find(x => x.entityId === this.irCurrentId);
-      return d ? (d.deviceName || d.entityId) : "—";
-    },
-    irVerifiedCount() {
-      return this.discoveredDevices.filter(d => this.irResults[d.entityId] === "ok").length;
+      return all.length > 0 && all.every(d => d.isOnline === false);
     },
   },
 
@@ -488,91 +375,27 @@ export default {
       this.loading = true;
       this.loadError = "";
       try {
-        const hub = await request("/iot/hub");
-        this.hubConfigured = !!hub?.configured;
-        this.hubIsDemo = !!hub?.demo;
         await this.loadDevices();
       } catch (e) {
         if (e.status === 401) {
           this.$emit("session-ended");
           return;
         }
-        this.loadError = e.message || "读取中枢配置失败";
+        this.loadError = e.message || "设备加载失败";
       } finally {
         this.loading = false;
-      }
-    },
-
-    /** 后台静默发现中枢：地址/令牌由服务端底层封装，前端只见状态文案。 */
-    async autoDiscoverHub() {
-      if (this.hubScanning) return;
-      this.hubScanning = true;
-      this.hubScanState = "scanning";
-      this.error = "";
-      try {
-        const res = await request("/iot/hub/auto-discover", { method: "POST" });
-        if (res && res.found) {
-          this.hubScanState = "found";
-          this.hubConfigured = true;
-          this.hubIsDemo = !!res.demo;
-          await this.loadDevices();
-          this.refreshDiscoveredDevices();
-          this.addStage = Math.max(this.addStage, 1);
-        } else {
-          this.hubScanState = "failed";
-        }
-      } catch (e) {
-        this.hubScanState = "failed";
-      } finally {
-        this.hubScanning = false;
-      }
-    },
-
-    async bindDemo() {
-      this.error = "";
-      await this.submitHub(DEMO_HUB);
-    },
-
-    async submitHub(payload) {
-      this.binding = true;
-      try {
-        await request("/iot/hub", { method: "PUT", data: payload });
-        this.hubConfigured = true;
-        this.hubIsDemo = payload.baseUrl === DEMO_HUB.baseUrl;
-        await this.loadDevices();
-      } catch (e) {
-        this.error = e.message || "绑定失败";
-      } finally {
-        this.binding = false;
-      }
-    },
-
-    async unbindHub() {
-      this.showUnbindConfirm = false;
-      try {
-        await request("/iot/hub", { method: "DELETE" });
-        this.hubConfigured = false;
-        this.hubIsDemo = false;
-        this.detailDevice = null;
-        await this.loadDevices();
-      } catch (e) {
-        this.error = e.message || "解绑失败";
       }
     },
 
     async loadDevices() {
       this.loadError = "";
       try {
-        const [areas, scenes] = await Promise.all([
-          request("/iot/devices"),
-          request("/iot/scenes"),
-        ]);
+        const areas = await request("/iot/devices");
         const grouped = {};
         for (const group of areas || []) {
           grouped[group.areaName || "未分组"] = group.devices || [];
         }
         this.devicesByArea = grouped;
-        this.scenes = scenes || [];
         // 明细里也保持最新状态
         if (this.detailDevice) {
           const all = Object.values(this.devicesByArea).flat();
@@ -663,87 +486,63 @@ export default {
       await this.executeCommand(device, command);
     },
 
-    // -------- 添加设备：自动发现中枢 + 用户确认红外验证 --------
-    typeLabel(t) {
-      const m = { climate: "空调", media_player: "电视 / 音响", light: "灯", switch: "插座 / 开关", sensor: "传感器" };
-      return m[t] || t;
-    },
-
-    /** 从已同步的设备里列出待绑定设备（中枢发现成功后自动执行）。 */
-    refreshDiscoveredDevices() {
-      const all = Object.values(this.devicesByArea).flat();
-      this.discoveredDevices = all.filter(d => d.deviceSource !== "MANUAL");
-      this.irResults = {};
-      this.irCurrentId = this.discoveredDevices.length ? this.discoveredDevices[0].entityId : null;
-      this.irTesting = false;
-      this.irAwaitingConfirm = false;
-      this.irResultText = "";
-      this.irResultClass = "";
-      if (this.discoveredDevices.length) this.addStage = Math.max(this.addStage, 2);
-    },
-
-    irResult(device) {
-      return this.irResults[device.entityId] || null;
-    },
-
-    selectIrDevice(id) {
-      this.irCurrentId = id;
-      this.irAwaitingConfirm = false;
-      this.irTesting = false;
-      this.irResultText = "";
-      this.irResultClass = "";
-    },
-
-    /** 只负责发射红外测试指令，不做任何自动判定。 */
-    emitIrTest() {
-      if (!this.irCurrentId) return;
-      this.irTesting = true;
-      this.irResultText = "已发射红外测试指令，请观察设备是否闪烁 / 蜂鸣…";
-      this.irResultClass = "pending";
-      this.irAwaitingConfirm = true;   // 判定权交给用户
-    },
-
-    /** 用户确认设备是否产生物理响应：确认「有响应」才放行。 */
-    confirmIrResponse(responded) {
-      const id = this.irCurrentId;
-      this.irAwaitingConfirm = false;
-      this.irTesting = false;
-      if (responded) {
-        this.irResults = { ...this.irResults, [id]: "ok" };
-        this.irResultText = "✓ 验证通过（由你确认设备有响应），「下一步」已激活";
-        this.irResultClass = "ok";
-        this.addStage = 3;
-      } else {
-        this.irResults = { ...this.irResults, [id]: "fail" };
-        this.irResultText = "未检测到响应，请重试（「下一步」保持不可用，停留在本环节）";
-        this.irResultClass = "fail";
-        this.addStage = 2;   // 无限停留在验证环节
-      }
-    },
-
-    async finishIrAdd() {
-      if (this.irVerifiedCount === 0) return;
-      this.addStage = 4;
-      this.closeDeviceDialog();
-      await this.loadDevices();
-    },
-
-    // -------- 添加设备弹窗 --------
+    // -------- 添加设备：表单录入 + 用户确认红外验证 --------
     openAddDialog() {
-      this.addStage = 0;
-      this.discoveredDevices = [];
-      this.irResults = {};
-      this.irCurrentId = null;
+      this.form = { deviceName: "", entityType: "light", brand: "", areaName: "" };
       this.irTesting = false;
       this.irAwaitingConfirm = false;
+      this.irVerified = false;
       this.irResultText = "";
       this.irResultClass = "";
       this.showDeviceDialog = true;
-      this.autoDiscoverHub();   // 进入添加设备页面即后台静默扫描
     },
 
     closeDeviceDialog() {
       this.showDeviceDialog = false;
+    },
+
+    /** 红外验证：由用户确认设备对遥控操作有物理响应后才放行。 */
+    emitIrTest() {
+      this.irTesting = true;
+      this.irResultText = "请用遥控器对准设备操作一次，然后确认设备是否有响应…";
+      this.irResultClass = "pending";
+      this.irAwaitingConfirm = true;
+    },
+
+    confirmIrResponse(responded) {
+      this.irAwaitingConfirm = false;
+      this.irTesting = false;
+      if (responded) {
+        this.irVerified = true;
+        this.irResultText = "✓ 验证通过，「加入家庭」已激活";
+        this.irResultClass = "ok";
+      } else {
+        this.irVerified = false;
+        this.irResultText = "未确认到响应，请重试验证（「加入家庭」保持不可用）";
+        this.irResultClass = "fail";
+      }
+    },
+
+    async submitDevice() {
+      if (!this.form.deviceName || !this.irVerified) return;
+      this.adding = true;
+      try {
+        await request("/iot/devices", {
+          method: "POST",
+          data: {
+            deviceName: this.form.deviceName,
+            entityType: this.form.entityType,
+            brand: this.form.brand || null,
+            areaName: this.form.areaName || null,
+          },
+        });
+        this.showDeviceDialog = false;
+        await this.loadDevices();
+      } catch (e) {
+        this.error = e.message || "添加设备失败";
+      } finally {
+        this.adding = false;
+      }
     },
 
     // -------- 设备响应探测 --------
@@ -777,27 +576,10 @@ export default {
         this.pending = next;
       }
     },
-
-    async activateScene(scene) {
-      this.pending = { ...this.pending, [scene.entityId]: true };
-      this.error = "";
-      try {
-        await request(`/iot/scenes/${scene.entityId}/activate`, { method: "POST" });
-        await this.loadDevices();
-      } catch (e) {
-        this.error = e.message || "场景触发失败";
-      } finally {
-        const next = { ...this.pending };
-        delete next[scene.entityId];
-        this.pending = next;
-      }
-    },
   },
 
   mounted() {
     this.init();
-    // 启动即后台静默扫描局域网中枢：UI 只见状态文案，不出现任何输入框
-    this.autoDiscoverHub();
     this.pollTimer = setInterval(() => {
       if (!this.loading) this.loadDevices();
     }, 5000);
@@ -812,16 +594,7 @@ export default {
 <style scoped>
 .iot-panel { padding: 4px 0 24px; }
 
-/* ---------- 未配置：连接中枢 ---------- */
-.setup-card { padding: 22px 20px; }
-.setup-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 20px; }
-.setup-icon {
-  display: grid; place-items: center; width: 52px; height: 52px; flex: none;
-  border-radius: 26px; font-size: 24px;
-  background: rgba(255, 255, 255, 0.72); box-shadow: var(--sh-1);
-}
-.setup-title { font-size: 17px; font-weight: 650; color: var(--c-ink); }
-.setup-desc { margin-top: 6px; font-size: 12px; line-height: 1.7; color: var(--c-muted); }
+/* ---------- 连接表单字段 ---------- */
 .field { display: block; margin-bottom: 14px; }
 .field-label { display: block; margin-bottom: 7px; font-size: 12px; font-weight: 600; color: var(--c-ink-2); }
 .field-input {
@@ -832,16 +605,11 @@ export default {
 }
 .field-input:focus { border-color: rgba(79, 125, 198, 0.42); box-shadow: 0 0 0 3px rgba(134, 187, 255, 0.22); }
 .field-hint { display: block; margin-top: 6px; font-size: 11px; color: var(--c-muted); }
-.setup-actions { display: flex; gap: 10px; margin-top: 18px; }
-.setup-actions button, .modal-actions button {
+.modal-actions button {
   border: none; border-radius: 30px; font-size: 14px; font-weight: 600; height: 46px; letter-spacing: 0.02em;
 }
 .ghost-btn { color: var(--c-ink-2); background: rgba(255, 255, 255, 0.62); border: 1px solid var(--c-line); }
 .solid-btn { color: #f4f7ff; background: #4f7dc6; box-shadow: 0 8px 20px rgba(134, 187, 255, 0.45); }
-.demo-block { margin-top: 20px; padding-top: 16px; border-top: 1px dashed var(--c-line); }
-.demo-hint { display: block; font-size: 11px; line-height: 1.6; color: var(--c-muted); margin-bottom: 10px; }
-.demo-actions { display: flex; gap: 10px; }
-.demo-actions button { flex: 1; padding: 0 8px; }
 
 /* ---------- 面板栏 ---------- */
 .panel-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 10px; }
@@ -893,12 +661,7 @@ export default {
   font-size: 9px; color: #4f7dc6; background: rgba(134, 187, 255, 0.2);
 }
 
-/* ---------- 场景 ---------- */
-.scenes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 10px; }
-.scene-btn {
-  padding: 14px 8px; border-radius: 16px; font-size: 13px; font-weight: 600;
-  color: var(--c-ink); background: rgba(255, 255, 255, 0.66); border: 1px solid var(--c-line);
-}
+/* ---------- 设备卡片徽标 ---------- */
 .mf-empty { text-align: center; padding: 30px 10px; font-size: 13px; color: var(--c-muted); }
 .mf-empty__mark { display: block; font-size: 36px; margin-bottom: 8px; }
 
@@ -941,49 +704,10 @@ export default {
 .power-btn:active { transform: scale(0.96); }
 .power-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-/* ---------- 添加设备：红外验证 ---------- */
+/* ---------- 添加设备表单 ---------- */
 .modal-card.add-modal { max-width: 382px; max-height: 88vh; overflow-y: auto; }
-.add-tabs { display: flex; gap: 5px; margin: 10px 0 14px; padding: 4px; border-radius: 14px; background: rgba(134, 187, 255, 0.14); }
-.add-tab { flex: 1; padding: 8px 5px; border: 0; border-radius: 10px; background: transparent; color: var(--c-muted); font-size: 11px; font-weight: 600; cursor: pointer; line-height: 1.4; }
-.add-tab.active { background: rgba(255, 255, 255, 0.92); color: var(--c-primary); box-shadow: 0 2px 8px rgba(134, 187, 255, 0.28); }
-.add-steps { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: 14px; }
-.add-step { font-size: 10px; color: var(--c-muted); white-space: nowrap; }
-.add-step.done { color: var(--c-primary); font-weight: 700; }
-.add-step-line { flex: 1; min-width: 6px; height: 1px; background: var(--c-line); }
-.hub-test-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.hub-test-row .ghost-btn { flex: 1; }
-.hub-test-state { font-size: 11px; font-weight: 600; color: var(--c-muted); white-space: nowrap; }
-.hub-test-state.ok { color: #2f8f5b; }
-.hub-test-state.fail { color: #d05a4e; }
-.ir-sim { display: flex; align-items: center; gap: 7px; margin: 0 0 10px; font-size: 11px; color: var(--c-muted); cursor: pointer; }
+.add-form { margin-bottom: 4px; }
 .bind-note { margin: 2px 0 12px; font-size: 11px; line-height: 1.7; color: var(--c-muted); padding: 9px 11px; border-radius: 12px; background: rgba(134, 187, 255, 0.12); }
-.disc-list { margin: 6px 0 12px; max-height: 205px; overflow-y: auto; }
-.disc-row { display: flex; align-items: center; gap: 8px; padding: 9px 10px; margin-bottom: 7px; border: 1px solid var(--c-glass-line); border-radius: 14px; background: rgba(255, 255, 255, 0.5); }
-.disc-info { flex: 1; min-width: 0; }
-.disc-info b { display: block; font-size: 12px; color: var(--c-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.disc-info span { font-size: 10px; color: var(--c-muted); }
-.mini-test { flex: none; padding: 5px 9px; border-radius: 12px; border: 1px solid var(--c-line); background: transparent; color: var(--c-primary); font-size: 10px; font-weight: 600; cursor: pointer; }
-.ir-badge { flex: none; font-size: 10px; font-weight: 600; padding: 3px 8px; border-radius: 10px; white-space: nowrap; }
-.ir-badge.ok { color: #2f8f5b; background: rgba(55, 178, 107, 0.16); }
-.ir-badge.fail { color: #d05a4e; background: rgba(220, 100, 90, 0.14); }
-.ir-badge.pending { color: var(--c-muted); background: rgba(120, 130, 150, 0.14); }
-.ir-tip { margin: 0 0 10px; font-size: 11px; line-height: 1.6; color: #c8791f; }
-.full-btn { width: 100%; height: 42px; border-radius: 22px; margin-bottom: 12px; font-size: 13px; }
-.full-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-/* 后台静默发现中枢 */
-.hub-discover { display: flex; align-items: center; gap: 10px; padding: 12px 14px; margin-bottom: 14px; border-radius: 16px; border: 1px solid var(--c-glass-line); background: rgba(134, 187, 255, 0.12); }
-.hub-icon { font-size: 20px; color: var(--c-primary); flex: none; }
-.hub-copy { flex: 1; min-width: 0; }
-.hub-copy b { display: block; font-size: 13px; color: var(--c-ink); }
-.hub-copy span { display: block; font-size: 11px; line-height: 1.5; color: var(--c-muted); margin-top: 3px; }
-.hub-discover.found .hub-icon { color: #2f8f5b; }
-.hub-discover.failed { background: rgba(220, 100, 90, 0.1); border-color: rgba(220, 100, 90, 0.3); }
-.hub-discover.failed .hub-icon, .hub-discover.failed .hub-copy b { color: #d05a4e; }
-.rescan-btn { width: 100%; height: 38px; border-radius: 19px; margin-bottom: 12px; font-size: 13px; }
-.pair-tip { margin: 0 0 10px; font-size: 11px; line-height: 1.7; color: var(--c-ink-2); padding: 9px 11px; border-radius: 12px; background: rgba(255, 255, 255, 0.4); }
-.pair-tip b { color: var(--c-primary); }
-.disc-row { cursor: pointer; }
-.disc-row.selected { border-color: var(--c-primary); background: rgba(134, 187, 255, 0.16); }
 /* 强制红外验证：判定权在用户 */
 .ir-verify { margin: 6px 0 12px; padding: 12px; border-radius: 16px; border: 1px solid var(--c-glass-line); background: rgba(255, 255, 255, 0.42); }
 .ir-verify-label { font-size: 12px; font-weight: 700; color: var(--c-ink); margin-bottom: 6px; }

@@ -270,7 +270,7 @@ defineExpose({ load, sync });
     <view class="toolbar">
       <text class="section-title">家庭账本</text>
       <button size="mini" :disabled="saving" @click="openCreate">{{ creating && !editingId ? "收起" : "记一笔" }}</button>
-      <button size="mini" :disabled="loading" @click="load">刷新</button>
+      <view class="icon-btn" role="button" aria-label="刷新" @click="load">⟳</view>
     </view>
 
     <view v-if="creating" class="card form">

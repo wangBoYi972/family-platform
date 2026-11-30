@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
+import { onShow } from "@dcloudio/uni-app";
 import { subscribeSessionEnded } from "@shared/session-events.mjs";
 import CalendarPanel from "@shared/panels/CalendarPanel.vue";
 import { login, register, confirmReset, request } from "../../utils/request";
@@ -87,6 +88,14 @@ function open(target) {
 const paneKey = computed(() => [tab.value, calTab.value, circleTab.value, homeTab.value].join("|"));
 
 function openSearch() { searchBox.value?.open(); }
+/** 发布动态：跳独立发布页，发布成功或点返回都会经 onShow 刷新列表。 */
+function openPublish() { uni.navigateTo({ url: "/pages/dynamic-publish/index" }); }
+// 从发布页返回时刷新动态列表；首次 onShow 与 onMounted 重复，跳过。
+let homeShownOnce = false;
+onShow(() => {
+  if (!homeShownOnce) { homeShownOnce = true; return; }
+  if (token.value && tab.value === "家庭圈") dynamicsPanel.value?.sync?.();
+});
 function chatWith(member) { chatPeer.value = member.id; tab.value = "聊天"; }
 
 /** 通话：从顶部入口选人，或从聊天面板直接呼叫某位家人。 */
@@ -395,6 +404,7 @@ async function changePassword() {
         <view class="date-pill"><text class="date-main">{{ clock.dateText }}</text><text class="date-sub">{{ clock.weekText }}</text></view>
         <text class="call-entry" @click="openCall">☎ 通话</text>
         <text class="history-entry" @click="openCallHistory">通话记录</text>
+        <text v-if="tab === '家庭圈' && circleTab === '动态'" class="publish-entry" role="button" aria-label="发布动态" @click="openPublish">＋</text>
         <text class="search-entry" @click="openSearch">⌕ 搜索</text>
       </view>
     </view>
@@ -482,7 +492,7 @@ async function changePassword() {
 .date-pill{display:flex;flex:0 0 auto;flex-direction:column;align-items:flex-end;line-height:1.3;padding:8px 14px;border-radius:30px;background:var(--liquid-surface);border:var(--liquid-outline);backdrop-filter:blur(20px);white-space:nowrap}
 .date-main{font-size:14px;font-weight:600;color:#142B53;white-space:nowrap}
 .date-sub{font-size:11px;color:#4F7DC6;white-space:nowrap}
-.search-entry,.history-entry{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;font-size:12px;line-height:1;color:#142B53;background:var(--liquid-surface);border:var(--liquid-outline);border-radius:30px;padding:8px 14px;white-space:nowrap;backdrop-filter:blur(20px)}
+.search-entry,.history-entry,.publish-entry{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;font-size:12px;line-height:1;color:#142B53;background:var(--liquid-surface);border:var(--liquid-outline);border-radius:30px;padding:8px 14px;white-space:nowrap;backdrop-filter:blur(20px)}
 .history-entry:active{transform:translateY(1px)}
 .search-entry:active{transform:translateY(1px)}
 .call-entry{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;font-size:12px;line-height:1;letter-spacing:.06em;color:#F4F7FF;background:#4F7DC6;border:1px solid rgba(255,255,255,.8);border-radius:30px;padding:8px 14px;white-space:nowrap}
@@ -606,6 +616,6 @@ async function changePassword() {
   .date-pill{padding:5px 10px}
   .date-main{font-size:11px}
   .date-sub{font-size:9px}
-  .call-entry,.search-entry,.history-entry{padding:8px 11px;font-size:11px}
+  .call-entry,.search-entry,.history-entry,.publish-entry{padding:8px 11px;font-size:11px}
 }
 </style>

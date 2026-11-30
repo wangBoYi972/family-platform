@@ -159,7 +159,7 @@ defineExpose({ load, sync });
         <text class="title">家庭档案</text>
         <text class="hint">证件 · 健康记录 · 重要文档，谁看过都有记录</text>
       </view>
-      <button size="mini" :disabled="loading" @click="load">刷新</button>
+      <view class="icon-btn" role="button" aria-label="刷新" @click="load">⟳</view>
       <button size="mini" class="primary" :disabled="saving" @click="openCreate">{{ creating ? "收起" : "＋ 新建档案" }}</button>
     </view>
 

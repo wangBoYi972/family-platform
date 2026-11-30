@@ -699,8 +699,7 @@ defineExpose({ load, receive });
         <view class="sidebar-head">
           <text class="title">家人聊天</text>
           <view class="head-tools">
-            <button size="mini" @click="emit('call-history')">通话记录</button>
-            <button size="mini" :disabled="loading" @click="load">刷新</button>
+            <view class="icon-btn" role="button" aria-label="刷新" @click="load">⟳</view>
           </view>
         </view>
         <view v-if="listError" class="state"><text>{{ listError }}</text><button size="mini" @click="load">重试</button></view>
@@ -733,7 +732,7 @@ defineExpose({ load, receive });
         </view>
         <view v-else class="room-body">
           <view class="room-head">
-            <button class="back-btn" size="mini" @click="backToList">‹ 会话</button>
+            <view class="icon-btn" role="button" aria-label="返回会话列表" @click="backToList">←</view>
             <view class="room-head-title">
               <text class="title">{{ activeTitle }}</text>
               <text class="hint">{{ isAi() ? 'AI 智能体 · 基于你能看到的数据回答' : (readMembers.length ? '已读：' + readMembers.join('、') : (live ? '实时推送中 · 断线自动重连' : '每 4 秒自动获取新消息')) }}</text>

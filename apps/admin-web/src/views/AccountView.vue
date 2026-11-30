@@ -144,7 +144,7 @@ onMounted(async () => { await load(); await loadInvites(); await loadResetCodes(
 
 <template>
   <main class="account-page">
-    <header><div><h1>账号与家庭成员</h1><p>管理真实账号、访问权限和登录密码。</p></div><el-button @click="emit('navigate', '概览')">返回概览</el-button></header>
+    <header><div><h1>账号与家庭成员</h1><p>管理真实账号、访问权限和登录密码。</p></div><el-button circle aria-label="返回概览" @click="emit('navigate', '概览')">←</el-button></header>
     <section v-loading="loading">
       <div class="section-heading"><h2>成员账号</h2><el-input v-model="keyword" class="member-search" placeholder="搜索手机号或角色" clearable maxlength="30" @input="onKeywordInput" @clear="load" @keyup.enter="load" /><el-button type="primary" @click="creating = true">新增账号</el-button></div>
       <el-table :data="rows" empty-text="暂无成员账号">

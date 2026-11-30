@@ -403,8 +403,13 @@ uni-page-body {
 }
 
 /* ============================ 按钮基线 ============================ */
-/* uni 默认按钮改成纸面细线钮；主操作加 .primary 或 .mf-btn */
-button {
+/* uni 默认按钮改成纸面细线钮；主操作加 .primary 或 .mf-btn。
+   H5 构建会把 <button> 编译成 <uni-button class="uni-button">，
+   uni 框架自带的默认样式加载顺序晚于本文件时会压过基线，
+   所以外观关键属性加 !important 确保全站按钮同一视觉语言；
+   margin / font-size 留给各面板 scoped 样式微调。 */
+button,
+uni-button.uni-button {
   margin: 0;
   padding: 0 28rpx;
   min-height: 64rpx;
@@ -412,20 +417,39 @@ button {
   font-size: 26rpx;
   font-weight: 500;
   letter-spacing: 0.06em;
-  color: var(--c-ink);
-  background: rgba(255, 255, 255, .54);
-  border: 1px solid rgba(255, 255, 255, .8);
-  border-radius: 30px;
+  color: var(--c-ink) !important;
+  background: rgba(255, 255, 255, .54) !important;
+  border: 1px solid rgba(255, 255, 255, .8) !important;
+  border-radius: 30px !important;
   box-sizing: border-box;
 }
-button::after { border: none; }
-button:active { transform: translateY(1px); }
-button[disabled] { opacity: .5; }
-button.primary {
-  color: #F4F7FF;
-  background: #4F7DC6;
-  border-color: rgba(255, 255, 255, .8);
+button::after,
+uni-button.uni-button::after { border: none; }
+button:active,
+uni-button.uni-button:active { transform: translateY(1px); }
+button[disabled],
+uni-button.uni-button[disabled] { opacity: .5; }
+button.primary,
+uni-button.uni-button.primary {
+  color: #F4F7FF !important;
+  background: #4F7DC6 !important;
+  border-color: rgba(255, 255, 255, .8) !important;
   box-shadow: 0 8px 20px rgba(134, 187, 255, .45);
+}
+/* size="mini" 的框架默认字号和行高偏大，统一成面板里的小号胶囊 */
+uni-button.uni-button-mini {
+  padding: 0 24rpx;
+  min-height: 56rpx;
+  line-height: 56rpx;
+  font-size: 24rpx;
+}
+/* uni 框架给 mini / plain 等变体自带的灰底、直角边框一并压平 */
+uni-button.uni-button-mini,
+uni-button.uni-button-mini[type=default] {
+  background: rgba(255, 255, 255, .54) !important;
+  border: 1px solid rgba(255, 255, 255, .8) !important;
+  border-radius: 30px !important;
+  color: var(--c-ink) !important;
 }
 
 /* ============================ 无障碍 ============================ */
@@ -445,3 +469,8 @@ button.primary {
     transition-duration: 1ms !important;
   }
 }
+
+/* 图标按钮：刷新等无文字操作，圆形玻璃风格，与顶部胶囊按钮同一语言。 */
+.icon-btn{display:inline-flex;align-items:center;justify-content:center;width:64rpx;height:64rpx;min-width:64rpx;padding:0;margin:0;border-radius:50%;font-size:34rpx;line-height:1;color:var(--c-primary);background:rgba(255,255,255,.62);border:1px solid rgba(255,255,255,.85);flex-shrink:0}
+.icon-btn:active{transform:translateY(1px)}
+.icon-btn[disabled]{opacity:.5}

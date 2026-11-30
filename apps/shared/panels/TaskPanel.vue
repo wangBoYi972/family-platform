@@ -150,7 +150,7 @@ defineExpose({ load, sync: refreshListInPlace });
 
 <template>
   <view class="task-panel">
-    <view class="toolbar"><text class="section-title">家庭任务</text><button size="mini" :disabled="saving" @click="openCreate">{{ creating && !isEditing ? "收起" : "新建任务" }}</button><button size="mini" :disabled="loading" @click="load">刷新</button></view>
+    <view class="toolbar"><text class="section-title">家庭任务</text><button size="mini" :disabled="saving" @click="openCreate">{{ creating && !isEditing ? "收起" : "新建任务" }}</button><view class="icon-btn" role="button" aria-label="刷新" @click="load">⟳</view></view>
     <view v-if="creating" class="task-card form">
       <text class="form-title">{{ isEditing ? "编辑任务" : "新建任务" }}</text>
       <input v-model="form.title" class="input" maxlength="80" placeholder="任务标题（必填）" :disabled="saving" />

@@ -30,6 +30,16 @@ const upcomingVisits = computed(() => visits.value
   .filter(item => familyDateOf(item.visitAt) > today.value)
   .sort((a, b) => String(a.visitAt).localeCompare(String(b.visitAt))));
 
+// 就诊时间拆成日期 + 时刻两个选择器：原生文本框要求用户手打 ISO 格式，对老人不友好。
+const visitDate = computed({
+  get: () => (visitForm.value.visitAt || "").slice(0, 10) || today.value,
+  set: value => { visitForm.value.visitAt = value + "T" + visitTime.value; }
+});
+const visitTime = computed({
+  get: () => (visitForm.value.visitAt || "").slice(11, 16) || "09:00",
+  set: value => { visitForm.value.visitAt = visitDate.value + "T" + value; }
+});
+
 function report(e) {
   if (!e) return;
   if (e.status === 401) emit("session-ended");
@@ -197,7 +207,7 @@ defineExpose({ load, sync: load });
         <text class="title">用药与复诊</text>
         <text class="hint">今天的药按家庭时区 {{ today }} 计算；健康内容加密保存</text>
       </view>
-      <button size="mini" :disabled="loading" @click="load">刷新</button>
+      <view class="icon-btn" role="button" aria-label="刷新" @click="load">⟳</view>
     </view>
     <view v-if="error" class="state"><text>{{ error }}</text><button size="mini" @click="load">重新加载</button></view>
     <view v-else-if="loading" class="state">正在加载健康安排…</view>
@@ -229,8 +239,12 @@ defineExpose({ load, sync: load });
         <input v-model="medForm.dosage" class="input" maxlength="80" placeholder="剂量，如 1 片 / 10 ml" :disabled="saving" />
         <input v-model="medForm.times" class="input" placeholder="每天服用时刻，如 08:00，20:00" :disabled="saving" />
         <view class="row">
-          <input v-model="medForm.startDate" class="input" placeholder="开始日 YYYY-MM-DD" :disabled="saving" />
-          <input v-model="medForm.endDate" class="input" placeholder="结束日 YYYY-MM-DD" :disabled="saving" />
+          <picker class="pick" mode="date" :value="medForm.startDate" :disabled="saving" @change="medForm.startDate = $event.detail.value">
+            <view class="input picker-box"><text :class="medForm.startDate ? 'picker-text' : 'picker-placeholder'">{{ medForm.startDate || "开始日期" }}</text></view>
+          </picker>
+          <picker class="pick" mode="date" :value="medForm.endDate" :disabled="saving" @change="medForm.endDate = $event.detail.value">
+            <view class="input picker-box"><text :class="medForm.endDate ? 'picker-text' : 'picker-placeholder'">{{ medForm.endDate || "结束日期" }}</text></view>
+          </picker>
         </view>
         <textarea v-model="medForm.note" class="textarea" maxlength="500" placeholder="备注（选填），如饭后服用" :disabled="saving" />
         <view class="switch-row"><text>家人可见</text><switch :checked="medForm.visibility === 'FAMILY'" :disabled="saving" color="var(--c-primary)" @change="medForm.visibility = $event.detail.value ? 'FAMILY' : 'PRIVATE'" /></view>
@@ -278,7 +292,14 @@ defineExpose({ load, sync: load });
         </view>
         <input v-model="visitForm.title" class="input" maxlength="120" placeholder="复诊标题（必填）" :disabled="saving" />
         <input v-model="visitForm.hospital" class="input" maxlength="120" placeholder="医院或科室" :disabled="saving" />
-        <input v-model="visitForm.visitAt" class="input" placeholder="就诊时间 YYYY-MM-DDTHH:mm" :disabled="saving" />
+        <view class="row">
+          <picker class="pick" mode="date" :value="visitDate" :disabled="saving" @change="visitDate = $event.detail.value">
+            <view class="input picker-box"><text class="picker-text">{{ visitDate }}</text></view>
+          </picker>
+          <picker class="pick" mode="time" :value="visitTime" :disabled="saving" @change="visitTime = $event.detail.value">
+            <view class="input picker-box"><text class="picker-text">{{ visitTime }}</text></view>
+          </picker>
+        </view>
         <view class="row">
           <input v-model.number="visitForm.remindDays" class="input" type="number" placeholder="提前提醒天数" :disabled="saving" />
         </view>
@@ -341,6 +362,11 @@ defineExpose({ load, sync: load });
 .textarea{height:164rpx}
 .row{display:flex;gap:16rpx}
 .row .input{flex:1;min-width:0}
+/* 日期/时刻选择器：picker 内放同款 .input 样式的展示框，视觉与文本框一致。 */
+.pick{flex:1;min-width:0}
+.picker-box{display:flex;align-items:center}
+.picker-text{font-size:28rpx;color:#142B53}
+.picker-placeholder{font-size:28rpx;color:#9aa9c3}
 .switch-row{display:flex;align-items:center;justify-content:space-between;font-size:26rpx;color:var(--c-ink)}
 .actions{display:flex;gap:16rpx}
 .actions button,.dose button{margin:0;padding:0 28rpx;height:64rpx;line-height:64rpx;border-radius:30px;font-size:24rpx;background:rgba(255,255,255,.62);color:var(--c-primary);border:1px solid rgba(255,255,255,.85)}
