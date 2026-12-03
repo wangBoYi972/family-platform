@@ -21,7 +21,7 @@ spring:
   datasource:
     url: ${FAMILY_LEDGER_DB_URL:jdbc:mysql://127.0.0.1:3306/family_ledger?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai}
     username: ${FAMILY_LEDGER_DB_USERNAME:root}
-    password: ${FAMILY_LEDGER_DB_PASSWORD:root}
+    password: ${FAMILY_LEDGER_DB_PASSWORD:?请在环境变量中配置 FAMILY_LEDGER_DB_PASSWORD}
     hikari:
       maximum-pool-size: 10
       minimum-idle: 5

@@ -68,8 +68,9 @@ class IotManualDeviceServiceTest {
     IotDeviceSnapshot saved = cap.getValue();
     assertEquals(H1, saved.getHouseholdId());
     assertEquals("格力", saved.getBrand());
-    assertEquals("MANUAL", saved.getDeviceSource());
-    assertTrue(saved.getEntityId().startsWith("manual.climate."));
+    // IoT 去中枢改红外直控后，自录设备统一标记 device_source=IR（IotDeviceServiceImpl.addManualDevice）
+    assertEquals("IR", saved.getDeviceSource());
+    assertTrue(saved.getEntityId().startsWith("ir.climate."));
     assertEquals("客厅", saved.getAreaName());
   }
 
@@ -100,20 +101,20 @@ class IotManualDeviceServiceTest {
     IotDeviceSnapshot manual = new IotDeviceSnapshot();
     manual.setId(5L);
     manual.setHouseholdId(H1);
-    manual.setEntityId("manual.climate.abc");
-    manual.setDeviceSource("MANUAL");
+    manual.setEntityId("ir.climate.abc");
+    manual.setDeviceSource("IR");
     when(mapper.selectOne(any())).thenReturn(manual);
 
-    service.deleteManualDevice(H1, "manual.climate.abc");
+    service.deleteManualDevice(H1, "ir.climate.abc");
 
     verify(mapper).deleteById(5L);
-    // 校验查询条件包含 household + entityId + MANUAL（用 captor 抓 Wrapper 结构不现实，这里验证只删了这一条）
+    // 校验查询条件包含 household + entityId + IR（用 captor 抓 Wrapper 结构不现实，这里验证只删了这一条）
     verify(mapper, never()).delete((Wrapper<IotDeviceSnapshot>) any());
   }
 
   @Test
   void cannotDeleteNonManualDevice() {
-    when(mapper.selectOne(any())).thenReturn(null); // 中枢设备查不到（条件含 device_source=MANUAL）
+    when(mapper.selectOne(any())).thenReturn(null); // 非自录设备查不到（条件含 device_source=IR）
     assertThrows(IllegalArgumentException.class, () ->
         service.deleteManualDevice(H1, "climate.living_room_ac"));
     verify(mapper, never()).deleteById(anyLong());

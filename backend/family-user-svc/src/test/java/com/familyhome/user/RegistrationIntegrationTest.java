@@ -31,6 +31,8 @@ import org.springframework.test.web.servlet.MockMvc;
             "spring.datasource.username=sa",
             "spring.datasource.password=",
             "spring.cloud.nacos.discovery.enabled=false",
+            "family.auth.login-attempt-limit=10000",
+            "family.auth.register-attempt-limit=10000",
             "family.bootstrap.enabled=true",
             "family.bootstrap.household-name=邀请码注册验收家庭",
             "family.bootstrap.admin-phone=19900000888"

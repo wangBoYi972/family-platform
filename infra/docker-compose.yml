@@ -9,7 +9,7 @@ services:
       NACOS_AUTH_IDENTITY_KEY: ${NACOS_AUTH_IDENTITY_KEY:-serverIdentity}
       NACOS_AUTH_IDENTITY_VALUE: ${NACOS_AUTH_IDENTITY_VALUE:-familyNacosSecret}
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
-      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?请在 .env 中配置 Nacos 密码}
     ports:
       - "8848:8848"
 
@@ -34,13 +34,17 @@ services:
   redis:
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "redis-cli -a $$REDIS_PASSWORD ping | grep PONG"]
       interval: 10s
       timeout: 3s
       retries: 10
     image: redis:7.4-alpine
-    ports:
-      - "6379:6379"
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?请在 .env 中配置 Redis 密码}"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中配置 Redis 密码}
+    # 不映射宿主机端口：Redis 仅限 compose 内网访问，需要临时调试时再手动加端口映射
+    expose:
+      - "6379"
     volumes:
       - redis-data:/data
 
@@ -70,10 +74,11 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
-      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?请在 .env 中配置 Nacos 密码}
       FAMILY_JWT_SECRET: ${FAMILY_JWT_SECRET:?请在 .env 中配置 JWT 密钥}
       FAMILY_RATE_LIMIT_ENABLED: ${FAMILY_RATE_LIMIT_ENABLED:-true}
       REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中配置 Redis 密码}
       FAMILY_RATE_LIMIT_REPLENISH: ${FAMILY_RATE_LIMIT_REPLENISH:-20}
       FAMILY_RATE_LIMIT_BURST: ${FAMILY_RATE_LIMIT_BURST:-40}
       # CORS：默认关闭；H5 独立域名部署时开启并填白名单（逗号分隔）
@@ -100,7 +105,7 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
-      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?请在 .env 中配置 Nacos 密码}
       FAMILY_USER_DB_URL: jdbc:mysql://mysql:3306/family_user?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       FAMILY_USER_DB_USERNAME: family_app
       FAMILY_USER_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
@@ -125,7 +130,7 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
-      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?请在 .env 中配置 Nacos 密码}
       FAMILY_CONTENT_DB_URL: jdbc:mysql://mysql:3306/family_content?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       FAMILY_CONTENT_DB_USERNAME: family_app
       FAMILY_CONTENT_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
@@ -133,6 +138,7 @@ services:
       FAMILY_INTERNAL_TOKEN: ${FAMILY_INTERNAL_TOKEN:?请在 .env 中配置服务间令牌}
       FAMILY_MESSAGING_ENABLED: ${FAMILY_MESSAGING_ENABLED:-true}
       REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中配置 Redis 密码}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
     depends_on:
@@ -154,13 +160,14 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
-      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?请在 .env 中配置 Nacos 密码}
       FAMILY_FILE_DB_URL: jdbc:mysql://mysql:3306/family_file?serverTimezone=Asia/Shanghai
       FAMILY_FILE_DB_USERNAME: family_app
       FAMILY_FILE_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
       FAMILY_JWT_SECRET: ${FAMILY_JWT_SECRET:?}
       FAMILY_MESSAGING_ENABLED: ${FAMILY_MESSAGING_ENABLED:-true}
       REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中配置 Redis 密码}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
       FAMILY_FILE_STORAGE_TYPE: ${FAMILY_FILE_STORAGE_TYPE:-local}
@@ -191,7 +198,7 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
-      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?请在 .env 中配置 Nacos 密码}
       FAMILY_ARCHIVE_DB_URL: jdbc:mysql://mysql:3306/family_archive?serverTimezone=Asia/Shanghai
       FAMILY_ARCHIVE_DB_USERNAME: family_app
       FAMILY_ARCHIVE_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
@@ -212,13 +219,14 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
-      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?请在 .env 中配置 Nacos 密码}
       FAMILY_IM_DB_URL: jdbc:mysql://mysql:3306/family_im?serverTimezone=Asia/Shanghai
       FAMILY_IM_DB_USERNAME: family_app
       FAMILY_IM_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
       FAMILY_JWT_SECRET: ${FAMILY_JWT_SECRET:?}
       FAMILY_MESSAGING_ENABLED: ${FAMILY_MESSAGING_ENABLED:-true}
       REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中配置 Redis 密码}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
     depends_on:
@@ -243,7 +251,7 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
-      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?请在 .env 中配置 Nacos 密码}
       FAMILY_MEDIA_DB_URL: jdbc:mysql://mysql:3306/family_media?serverTimezone=Asia/Shanghai
       FAMILY_MEDIA_DB_USERNAME: family_app
       FAMILY_MEDIA_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
@@ -252,6 +260,7 @@ services:
       FAMILY_MEDIA_AI_URL: ${FAMILY_MEDIA_AI_URL:-http://family-ai-svc:8091}
       FAMILY_MESSAGING_ENABLED: ${FAMILY_MESSAGING_ENABLED:-true}
       REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?请在 .env 中配置 Redis 密码}
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
       FAMILY_TURN_SECRET: ${FAMILY_TURN_SECRET:?请在 .env 中配置 TURN 静态密钥}
@@ -290,7 +299,7 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
-      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?请在 .env 中配置 Nacos 密码}
       FAMILY_AI_DB_URL: jdbc:mysql://mysql:3306/family_ai?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       FAMILY_AI_DB_USERNAME: family_app
       FAMILY_AI_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
@@ -324,7 +333,7 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
-      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?请在 .env 中配置 Nacos 密码}
       MYSQL_HOST: mysql
       MYSQL_PORT: "3306"
       MYSQL_USER: family_app
@@ -351,7 +360,7 @@ services:
       SPRING_PROFILES_ACTIVE: prod
       NACOS_SERVER_ADDR: nacos:8848
       NACOS_USERNAME: ${NACOS_USERNAME:-nacos}
-      NACOS_PASSWORD: ${NACOS_PASSWORD:-nacos}
+      NACOS_PASSWORD: ${NACOS_PASSWORD:?请在 .env 中配置 Nacos 密码}
       FAMILY_LEDGER_DB_URL: jdbc:mysql://mysql:3306/family_ledger?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
       FAMILY_LEDGER_DB_USERNAME: family_app
       FAMILY_LEDGER_DB_PASSWORD: ${MYSQL_APP_PASSWORD:?}
@@ -455,7 +464,7 @@ services:
     ports:
       - "3000:3000"
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?请在 .env 中配置 Grafana 管理密码}
     volumes:
       - grafana-data:/var/lib/grafana
       - ./grafana/provisioning.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro

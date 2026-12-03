@@ -17,7 +17,14 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
     @Autowired
     private GatewayAuthProperties properties;
 
+    @Autowired
+    private org.springframework.core.env.Environment environment;
+
     private SecretKey cachedKey;
+
+    /** application-local.yml 里的开发默认密钥；非 local/dev 环境命中即拒绝启动。 */
+    static final java.util.Set<String> KNOWN_DEFAULT_SECRETS =
+            java.util.Set.of("local-development-secret-32-characters-min");
 
     /** 启动期校验密钥，避免 <32 字节在运行期被 catch 成 401 掩盖配置问题。 */
     @jakarta.annotation.PostConstruct
@@ -26,6 +33,13 @@ public class JwtAuthenticationFilter implements GlobalFilter, Ordered {
         if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32)
             throw new IllegalStateException(
                     "family.auth.jwt-secret 未配置或不足 32 字节（gateway），请设置 FAMILY_JWT_SECRET");
+        java.util.Set<String> profiles = environment == null
+                ? java.util.Set.of()
+                : java.util.Set.of(environment.getActiveProfiles());
+        if (KNOWN_DEFAULT_SECRETS.contains(secret)
+                && profiles.stream().noneMatch(p -> p.equals("local") || p.equals("dev")))
+            throw new IllegalStateException(
+                    "检测到开发默认 JWT 密钥用于非 local/dev 环境：请配置独立的 FAMILY_JWT_SECRET（gateway）");
         cachedKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
     }
 

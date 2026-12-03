@@ -32,6 +32,7 @@ public class ServiceSecurity implements WebMvcConfigurer {
     @Value("${family.auth.jwt-secret:}") private String secret;
     /** 服务间共享令牌；未配置时 /internal/** 一律拒绝（fail-closed）。 */
     @Value("${family.internal.token:}") private String internalToken;
+    @Autowired private org.springframework.core.env.Environment environment;
     @Autowired private ObjectProvider<UserFeignClient> client;
     @Autowired private ObjectProvider<IdentityVerifier> verifier;
     private byte[] key;
@@ -60,11 +61,22 @@ public class ServiceSecurity implements WebMvcConfigurer {
         sessionCache.put(cacheKey, new SessionCheck(valid, expireAt));
     }
 
+    /** application-local.yml 里写死的开发默认密钥；非 local/dev profile 下命中即拒绝启动，防止弱密钥误上线。 */
+    static final Set<String> KNOWN_DEFAULT_SECRETS =
+            Set.of("local-development-secret-32-characters-min");
+
     @PostConstruct
     void initialize() {
         if (secret == null || secret.isBlank())
             throw new IllegalStateException(
                     "family.auth.jwt-secret 为空：请设置环境变量 FAMILY_JWT_SECRET（≥32 字节，prod 必填）");
+        Set<String> profiles = environment == null
+                ? Set.of()
+                : Set.of(environment.getActiveProfiles());
+        if (KNOWN_DEFAULT_SECRETS.contains(secret)
+                && profiles.stream().noneMatch(p -> p.equals("local") || p.equals("dev")))
+            throw new IllegalStateException(
+                    "检测到开发默认 JWT 密钥用于非 local/dev 环境：请配置独立的 FAMILY_JWT_SECRET");
         key = secret.getBytes(StandardCharsets.UTF_8);
         if (key.length < 32)
             throw new IllegalStateException("FAMILY_JWT_SECRET 需要至少 32 字节，当前 " + key.length + " 字节");

@@ -31,6 +31,8 @@ import org.springframework.test.web.servlet.MockMvc;
         properties = {
             "spring.datasource.url=jdbc:h2:mem:wx-enabled-test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
             "spring.cloud.nacos.discovery.enabled=false",
+            "family.auth.login-attempt-limit=10000",
+            "family.auth.register-attempt-limit=10000",
             "family.wx.enabled=true",
             "family.wx.appid=wx-test-appid",
             "family.wx.secret=test-secret",

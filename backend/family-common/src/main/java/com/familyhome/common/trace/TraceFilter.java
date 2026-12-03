@@ -41,10 +41,10 @@ public class TraceFilter implements Filter {
 
         try {
             // 尝试从请求头获取 TraceId(用于跨服务追踪)
-            String traceId = httpRequest.getHeader(TRACE_ID_HEADER);
+            String traceId = sanitizeTraceId(httpRequest.getHeader(TRACE_ID_HEADER));
 
-            // 如果没有则生成新的 TraceId
-            if (traceId == null || traceId.isBlank()) {
+            // 如果没有（或客户端传了非法值）则生成新的 TraceId
+            if (traceId == null) {
                 traceId = generateTraceId();
             }
 
@@ -61,6 +61,22 @@ public class TraceFilter implements Filter {
             // 请求结束后清理 MDC,避免内存泄漏
             MDC.clear();
         }
+    }
+
+    /** 上限 64 字符：足够容纳 W3C traceparent 等标准格式，同时防超长污染日志。 */
+    private static final int TRACE_ID_MAX_LENGTH = 64;
+
+    /**
+     * 校验客户端传入的 TraceId：只允许字母、数字、点、连字符、下划线。
+     *
+     * <p>该值完全由客户端控制，却会写入 MDC 进入所有下游日志。不校验的话，
+     * 换行/控制字符可以伪造日志行（log forging），超长值会污染聚合日志。
+     * 非法值一律丢弃重新生成，不回显给攻击者试探空间。
+     */
+    private String sanitizeTraceId(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        if (raw.length() > TRACE_ID_MAX_LENGTH) return null;
+        return raw.matches("[A-Za-z0-9._-]+") ? raw : null;
     }
 
     /**

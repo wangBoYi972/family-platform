@@ -11,8 +11,8 @@ spring:
         password: ${NACOS_PASSWORD:}
   datasource:
     url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/family_iot?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
-    username: ${MYSQL_USER:root}
-    password: ${MYSQL_PASSWORD:root}
+    username: ${MYSQL_USER:family_app}
+    password: ${MYSQL_PASSWORD:?请在环境变量中配置 MYSQL_PASSWORD}
   flyway:
     enabled: true
   jpa:

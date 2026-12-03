@@ -23,7 +23,9 @@ import org.springframework.test.web.servlet.MockMvc;
 @SpringBootTest(
         properties = {
             "spring.datasource.url=jdbc:h2:mem:user-test;MODE=MySQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1",
-            "spring.cloud.nacos.discovery.enabled=false"
+            "spring.cloud.nacos.discovery.enabled=false",
+            "family.auth.login-attempt-limit=10000",
+            "family.auth.register-attempt-limit=10000"
         })
 @ActiveProfiles("local")
 @AutoConfigureMockMvc(

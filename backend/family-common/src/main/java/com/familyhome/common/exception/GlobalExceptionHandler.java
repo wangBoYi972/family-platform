@@ -29,11 +29,36 @@ import java.util.Map;
 public class GlobalExceptionHandler {
 
     /**
-     * 判断是否为生产环境
+     * 判断是否为生产环境。
+     *
+     * <p>不能只读 {@code System.getenv("SPRING_PROFILES_ACTIVE")}：profile 还可以通过
+     * 命令行 {@code --spring.profiles.active=prod} 或配置文件指定，此时环境变量不存在，
+     * 会误判为开发环境并把内部异常消息泄露给客户端。优先读 Spring 解析后的 profile，
+     * 再回退到环境变量。
      */
+    private final boolean isProductionEnv;
+
+    public GlobalExceptionHandler(
+            @org.springframework.beans.factory.annotation.Autowired(required = false)
+            org.springframework.core.env.Environment springEnv) {
+        boolean prod = false;
+        if (springEnv != null) {
+            for (String p : springEnv.getActiveProfiles()) {
+                if (p.contains("prod") || p.contains("production")) {
+                    prod = true;
+                    break;
+                }
+            }
+        }
+        if (!prod) {
+            String env = System.getenv("SPRING_PROFILES_ACTIVE");
+            prod = env != null && (env.contains("prod") || env.contains("production"));
+        }
+        this.isProductionEnv = prod;
+    }
+
     private boolean isProduction() {
-        String env = System.getenv("SPRING_PROFILES_ACTIVE");
-        return env != null && (env.contains("prod") || env.contains("production"));
+        return isProductionEnv;
     }
 
     /**
