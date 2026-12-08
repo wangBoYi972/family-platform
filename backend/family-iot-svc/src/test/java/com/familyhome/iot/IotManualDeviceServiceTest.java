@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.familyhome.iot.dto.IotDeviceUpsertDTO;
 import com.familyhome.iot.mapper.IotDeviceSnapshotMapper;
 import com.familyhome.iot.model.IotDeviceSnapshot;
+import com.familyhome.iot.scene.EntityFeatures;
 import com.familyhome.iot.service.impl.IotDeviceServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -88,6 +89,41 @@ class IotManualDeviceServiceTest {
     verify(mapper).insert(cap.capture());
     assertNull(cap.getValue().getBrand());
     assertEquals("自定义", cap.getValue().getAreaName());
+  }
+
+  @Test
+  void newLightAndSensorGetHomeAssistantDefaults() throws Exception {
+    when(mapper.selectById(any())).thenAnswer(inv -> {
+      IotDeviceSnapshot s = new IotDeviceSnapshot();
+      s.setId(1L);
+      return s;
+    });
+
+    service.addManualDevice(H1, dto("客厅灯", "", "light", "客厅"));
+    ArgumentCaptor<IotDeviceSnapshot> lights = ArgumentCaptor.forClass(IotDeviceSnapshot.class);
+    verify(mapper).insert(lights.capture());
+    var lightAttrs = om.readTree(lights.getValue().getAttributes());
+    assertEquals(EntityFeatures.LIGHT_BRIGHTNESS, lightAttrs.get("supported_features").asInt());
+    assertEquals(255, lightAttrs.get("brightness").asInt());
+    assertEquals("off", lights.getValue().getState());
+
+    IotDeviceUpsertDTO sensor = dto("卧室温度", "", "sensor", "卧室");
+    sensor.setDeviceClass("humidity");
+    service.addManualDevice(H1, sensor);
+    ArgumentCaptor<IotDeviceSnapshot> sensors = ArgumentCaptor.forClass(IotDeviceSnapshot.class);
+    verify(mapper, times(2)).insert(sensors.capture());
+    IotDeviceSnapshot savedSensor = sensors.getAllValues().get(1);
+    assertEquals("unknown", savedSensor.getState());
+    var sensorAttrs = om.readTree(savedSensor.getAttributes());
+    assertEquals("humidity", sensorAttrs.get("device_class").asText());
+    assertEquals("%", sensorAttrs.get("unit_of_measurement").asText());
+  }
+
+  @Test
+  void deviceClassOnlyForSensor() {
+    IotDeviceUpsertDTO lamp = dto("灯", "", "light", "客厅");
+    lamp.setDeviceClass("temperature");
+    assertThrows(IllegalArgumentException.class, () -> service.addManualDevice(H1, lamp));
   }
 
   @Test

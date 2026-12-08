@@ -14,6 +14,30 @@
       <div v-if="hubOffline" class="offline-banner">⚠️ 设备暂时都离线了，状态可能不是最新的</div>
       <p v-if="error" class="error-line">{{ error }}</p>
 
+      <div class="scene-bar">
+        <div class="scene-head">
+          <span class="mf-section__title">场景</span>
+          <button class="mini-btn" :disabled="!areaKeys.length" @click="openSceneDialog">保存当前状态</button>
+        </div>
+        <div v-if="scenes.length" class="chip-row">
+          <span v-for="scene in scenes" :key="scene.sceneId" class="scene-chip">
+            <button
+              class="chip"
+              :disabled="sceneBusy === scene.sceneId"
+              @click="activateScene(scene)"
+            >🎬 {{ scene.name }}</button>
+            <button class="scene-x" :aria-label="'删除' + scene.name" @click="sceneToDelete = scene">×</button>
+          </span>
+        </div>
+        <p v-else class="scene-empty">还没有场景。把灯、空调、电视调到想要的状态，再点「保存当前状态」。</p>
+        <p v-if="sceneToDelete" class="scene-confirm">
+          删除「{{ sceneToDelete.name }}」？
+          <button class="mini-btn" @click="confirmDeleteScene">删除</button>
+          <button class="mini-btn" @click="sceneToDelete = null">取消</button>
+        </p>
+        <p v-if="sceneHint" class="scene-hint">{{ sceneHint }}</p>
+      </div>
+
       <div v-if="loadError" class="mf-empty">{{ loadError }}</div>
 
       <template v-else>
@@ -108,18 +132,20 @@
           <div class="sensor-value">{{ getSensorValue(detailDevice) }}</div>
         </div>
 
-        <!-- 空调：温度 / 模式 / 风速 -->
+        <!-- 空调：温度 / 模式 / 风速。缺能力位的旧设备仍全部显示。 -->
         <div v-else-if="detailDevice.entityType === 'climate'" class="detail-section">
-          <div class="section-label">温度控制</div>
-          <div class="temp-readout">
-            <span class="temp-now">{{ targetTemp(detailDevice) }}<small>°C</small></span>
-            <span v-if="currentTemp(detailDevice)" class="temp-current">当前室温 {{ currentTemp(detailDevice) }}°C</span>
-          </div>
-          <div class="temp-adjust">
-            <button :disabled="pending[detailDevice.entityId]" @click="adjustTemp(detailDevice, -1)">−</button>
-            <span>目标温度（16–35°C）</span>
-            <button :disabled="pending[detailDevice.entityId]" @click="adjustTemp(detailDevice, 1)">＋</button>
-          </div>
+          <template v-if="showTemp(detailDevice)">
+            <div class="section-label">温度控制</div>
+            <div class="temp-readout">
+              <span class="temp-now">{{ targetTemp(detailDevice) }}<small>°C</small></span>
+              <span v-if="currentTemp(detailDevice)" class="temp-current">当前室温 {{ currentTemp(detailDevice) }}°C</span>
+            </div>
+            <div class="temp-adjust">
+              <button :disabled="pending[detailDevice.entityId]" @click="adjustTemp(detailDevice, -1)">−</button>
+              <span>目标温度（16–35°C）</span>
+              <button :disabled="pending[detailDevice.entityId]" @click="adjustTemp(detailDevice, 1)">＋</button>
+            </div>
+          </template>
           <div class="chip-block">
             <div class="section-label">运行模式</div>
             <div class="chip-row">
@@ -133,7 +159,7 @@
               >{{ modeLabel(m) }}</button>
             </div>
           </div>
-          <div class="chip-block">
+          <div v-if="showFan(detailDevice)" class="chip-block">
             <div class="section-label">风速</div>
             <div class="chip-row">
               <button
@@ -150,7 +176,7 @@
 
         <!-- 电视 / 音响 -->
         <div v-else-if="detailDevice.entityType === 'media_player'" class="detail-section">
-          <div v-if="sources(detailDevice).length" class="chip-block">
+          <div v-if="showSource(detailDevice)" class="chip-block">
             <div class="section-label">{{ isTv(detailDevice) ? '频道 / 信号源' : '音源' }}</div>
             <div class="chip-row">
               <button
@@ -163,27 +189,28 @@
               >{{ s }}</button>
             </div>
           </div>
-          <div class="chip-block">
-            <div class="section-label">音量 <span class="label-inline">{{ volumePct(detailDevice) }}%</span></div>
+          <div v-if="showVolume(detailDevice) || showMute(detailDevice)" class="chip-block">
+            <div class="section-label">音量 <span v-if="showVolume(detailDevice)" class="label-inline">{{ volumePct(detailDevice) }}%</span></div>
             <div class="volume-row">
-              <button class="round-btn" :disabled="pending[detailDevice.entityId]" @click="toggleMute(detailDevice)">
+              <button v-if="showMute(detailDevice)" class="round-btn" :disabled="pending[detailDevice.entityId]" @click="toggleMute(detailDevice)">
                 {{ isMuted(detailDevice) ? "🔇" : "🔊" }}
               </button>
-              <button class="round-btn" :disabled="pending[detailDevice.entityId]" @click="adjustVolume(detailDevice, -10)">−</button>
-              <span class="volume-num">{{ volumePct(detailDevice) }}%</span>
-              <button class="round-btn" :disabled="pending[detailDevice.entityId]" @click="adjustVolume(detailDevice, 10)">＋</button>
+              <button v-if="showVolume(detailDevice)" class="round-btn" :disabled="pending[detailDevice.entityId]" @click="adjustVolume(detailDevice, -10)">−</button>
+              <span v-if="showVolume(detailDevice)" class="volume-num">{{ volumePct(detailDevice) }}%</span>
+              <button v-if="showVolume(detailDevice)" class="round-btn" :disabled="pending[detailDevice.entityId]" @click="adjustVolume(detailDevice, 10)">＋</button>
             </div>
           </div>
-          <div class="chip-block">
+          <div v-if="showTransport(detailDevice)" class="chip-block">
             <div class="section-label">播放控制</div>
             <div class="play-row">
-              <button :disabled="pending[detailDevice.entityId]" @click="mediaCmd(detailDevice, 'media_previous_track')">⏮</button>
+              <button v-if="showTrack(detailDevice, 'previous')" :disabled="pending[detailDevice.entityId]" @click="mediaCmd(detailDevice, 'media_previous_track')">⏮</button>
               <button
+                v-if="showPlay(detailDevice)"
                 class="play-main"
                 :disabled="pending[detailDevice.entityId]"
                 @click="mediaCmd(detailDevice, detailDevice.state === 'paused' ? 'media_play' : 'media_pause')"
               >{{ detailDevice.state === 'paused' ? '▶' : '⏸' }}</button>
-              <button :disabled="pending[detailDevice.entityId]" @click="mediaCmd(detailDevice, 'media_next_track')">⏭</button>
+              <button v-if="showTrack(detailDevice, 'next')" :disabled="pending[detailDevice.entityId]" @click="mediaCmd(detailDevice, 'media_next_track')">⏭</button>
             </div>
           </div>
         </div>
@@ -230,6 +257,20 @@
               <option value="sensor">传感器</option>
             </select>
           </label>
+          <label v-if="form.entityType === 'sensor'" class="field">
+            <span class="field-label">传感器类别</span>
+            <select class="field-input" v-model="form.deviceClass">
+              <option value="temperature">温度</option>
+              <option value="humidity">湿度</option>
+              <option value="battery">电量</option>
+              <option value="illuminance">照度</option>
+              <option value="power">功率</option>
+            </select>
+          </label>
+          <label v-if="form.entityType === 'sensor'" class="field">
+            <span class="field-label">当前读数（选填）</span>
+            <input class="field-input" v-model="form.reading" maxlength="32" placeholder="如：24.5，留空表示未知" />
+          </label>
           <label class="field">
             <span class="field-label">品牌（选填）</span>
             <input class="field-input" v-model="form.brand" maxlength="64" placeholder="如：格力" />
@@ -268,16 +309,37 @@
         </div>
       </div>
     </div>
+
+    <!-- 把当前设备状态存成场景 -->
+    <div v-if="showSceneDialog" class="modal-overlay" @click.self="showSceneDialog = false">
+      <div class="mf-card modal-card">
+        <p class="modal-title">保存为场景</p>
+        <p class="modal-desc">记下现在灯、插座、空调和电视音响的状态。之后点场景名，会按这个状态再发一遍指令。传感器不包含在内。</p>
+        <label class="field">
+          <span class="field-label">场景名称</span>
+          <input class="field-input" v-model="sceneName" maxlength="32" placeholder="如：观影、睡觉" />
+        </label>
+        <div class="modal-actions">
+          <button class="ghost-btn" @click="showSceneDialog = false">取消</button>
+          <button class="solid-btn" :disabled="savingScene || !sceneName.trim()" @click="saveScene">
+            {{ savingScene ? "保存中…" : "保存" }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script>
 import { request } from "@app/utils/request";
 import {
-  getLightBrightness, getSensorValue, supportsColorControl,
+  getLightBrightness, getSensorValue, supportsColorControl, hasFeature,
   isDeviceOn, getTargetTemp, getCurrentTemp, getHvacModes, getFanModes,
   getHvacMode, getFanMode, getVolumePct, isMuted, getSources,
   getCurrentSource, getMediaTitle, isTv, modeLabel,
+  CLIMATE_TARGET_TEMPERATURE, CLIMATE_FAN_MODE,
+  MEDIA_PAUSE, MEDIA_VOLUME_SET, MEDIA_VOLUME_MUTE, MEDIA_PREVIOUS_TRACK,
+  MEDIA_NEXT_TRACK, MEDIA_SELECT_SOURCE, MEDIA_PLAY,
 } from "./iot-logic.mjs";
 
 const BRAND_FALLBACK = {
@@ -301,7 +363,14 @@ export default {
       detailDevice: null,
       showDeviceDialog: false,
       adding: false,
-      form: { deviceName: "", entityType: "light", brand: "", areaName: "" },
+      form: { deviceName: "", entityType: "light", brand: "", areaName: "", deviceClass: "temperature", reading: "" },
+      scenes: [],
+      sceneName: "",
+      showSceneDialog: false,
+      savingScene: false,
+      sceneBusy: null,
+      sceneToDelete: null,
+      sceneHint: "",
       testResult: null,
       testingDevice: null,
       irTesting: false,
@@ -330,11 +399,31 @@ export default {
     currentSource: getCurrentSource, mediaTitle: getMediaTitle, isTv, modeLabel,
 
     getDeviceIcon(device) {
+      if (device.entityType === "sensor") {
+        const sensorIcons = {
+          temperature: "🌡️", humidity: "💧", battery: "🔋",
+          illuminance: "☀️", power: "⚡",
+        };
+        return sensorIcons[device.attributes?.device_class] || "📊";
+      }
       const icons = {
         light: "💡", switch: "🔌", sensor: "📊", scene: "🎬",
         climate: "❄️", media_player: this.isTv(device) ? "📺" : "🔊",
       };
       return icons[device.entityType] || "📱";
+    },
+
+    showTemp(device) { return hasFeature(device, CLIMATE_TARGET_TEMPERATURE); },
+    showFan(device) { return hasFeature(device, CLIMATE_FAN_MODE); },
+    showVolume(device) { return hasFeature(device, MEDIA_VOLUME_SET); },
+    showMute(device) { return hasFeature(device, MEDIA_VOLUME_MUTE); },
+    showSource(device) { return this.sources(device).length > 0 && hasFeature(device, MEDIA_SELECT_SOURCE); },
+    showPlay(device) { return hasFeature(device, MEDIA_PLAY) || hasFeature(device, MEDIA_PAUSE); },
+    showTrack(device, which) {
+      return hasFeature(device, which === "next" ? MEDIA_NEXT_TRACK : MEDIA_PREVIOUS_TRACK);
+    },
+    showTransport(device) {
+      return this.showPlay(device) || this.showTrack(device, "next") || this.showTrack(device, "previous");
     },
 
     isSwitchable(device) {
@@ -348,7 +437,10 @@ export default {
 
     statusText(device) {
       if (device.isOnline === false) return "离线";
-      if (device.entityType === "sensor") return "监测中";
+      if (device.entityType === "sensor") {
+        if (!device.state || device.state === "unknown") return "未知";
+        return this.getSensorValue(device);
+      }
       if (device.entityType === "climate") return this.modeLabel(this.hvacMode(device)) + " " + this.targetTemp(device) + "°C";
       if (device.entityType === "media_player") {
         if (device.state === "paused") return "已暂停";
@@ -376,6 +468,7 @@ export default {
       this.loadError = "";
       try {
         await this.loadDevices();
+        await this.loadScenes();
       } catch (e) {
         if (e.status === 401) {
           this.$emit("session-ended");
@@ -408,6 +501,74 @@ export default {
           return;
         }
         this.loadError = e.message || "设备加载失败";
+      }
+    },
+
+    async loadScenes() {
+      try {
+        this.scenes = (await request("/iot/scenes")) || [];
+      } catch (e) {
+        if (e.status === 401) {
+          this.$emit("session-ended");
+          return;
+        }
+        this.sceneHint = e.message || "场景加载失败";
+      }
+    },
+
+    openSceneDialog() {
+      this.sceneName = "";
+      this.showSceneDialog = true;
+    },
+
+    async saveScene() {
+      const name = this.sceneName.trim();
+      if (!name) return;
+      this.savingScene = true;
+      this.sceneHint = "";
+      try {
+        await request("/iot/scenes", { method: "POST", data: { name } });
+        this.showSceneDialog = false;
+        this.sceneHint = `已保存场景「${name}」`;
+        await this.loadScenes();
+      } catch (e) {
+        this.sceneHint = e.message || "保存场景失败";
+      } finally {
+        this.savingScene = false;
+      }
+    },
+
+    async activateScene(scene) {
+      this.sceneBusy = scene.sceneId;
+      this.sceneHint = "";
+      this.sceneToDelete = null;
+      try {
+        const result = await request(`/iot/scenes/${scene.sceneId}/activate`, { method: "POST" });
+        const failed = (result && result.failed) || [];
+        const skipped = (result && result.skipped) || 0;
+        let hint = failed.length
+          ? `「${scene.name}」已执行 ${result.applied} 台，${failed.length} 台失败`
+          : `「${scene.name}」已应用到 ${result.applied} 台设备`;
+        if (skipped) hint += `，${skipped} 台已不在`;
+        this.sceneHint = hint;
+        await this.loadDevices();
+      } catch (e) {
+        this.sceneHint = e.message || "场景执行失败";
+      } finally {
+        this.sceneBusy = null;
+      }
+    },
+
+    async confirmDeleteScene() {
+      if (!this.sceneToDelete) return;
+      const target = this.sceneToDelete;
+      try {
+        await request(`/iot/scenes/${target.sceneId}`, { method: "DELETE" });
+        this.sceneToDelete = null;
+        this.sceneHint = `已删除场景「${target.name}」`;
+        await this.loadScenes();
+      } catch (e) {
+        this.sceneHint = e.message || "删除场景失败";
       }
     },
 
@@ -488,7 +649,7 @@ export default {
 
     // -------- 添加设备：表单录入 + 用户确认红外验证 --------
     openAddDialog() {
-      this.form = { deviceName: "", entityType: "light", brand: "", areaName: "" };
+      this.form = { deviceName: "", entityType: "light", brand: "", areaName: "", deviceClass: "temperature", reading: "" };
       this.irTesting = false;
       this.irAwaitingConfirm = false;
       this.irVerified = false;
@@ -527,15 +688,17 @@ export default {
       if (!this.form.deviceName || !this.irVerified) return;
       this.adding = true;
       try {
-        await request("/iot/devices", {
-          method: "POST",
-          data: {
-            deviceName: this.form.deviceName,
-            entityType: this.form.entityType,
-            brand: this.form.brand || null,
-            areaName: this.form.areaName || null,
-          },
-        });
+        const data = {
+          deviceName: this.form.deviceName,
+          entityType: this.form.entityType,
+          brand: this.form.brand || null,
+          areaName: this.form.areaName || null,
+        };
+        if (this.form.entityType === "sensor") {
+          data.deviceClass = this.form.deviceClass || "temperature";
+          if (this.form.reading && this.form.reading.trim()) data.state = this.form.reading.trim();
+        }
+        await request("/iot/devices", { method: "POST", data });
         this.showDeviceDialog = false;
         await this.loadDevices();
       } catch (e) {
@@ -623,6 +786,19 @@ export default {
   color: var(--c-ink-2); background: rgba(255, 255, 255, 0.62); border: 1px solid var(--c-line);
 }
 .solid-mini { color: #fff; background: #4f7dc6; border-color: #4f7dc6; }
+.scene-bar { margin-bottom: 14px; }
+.scene-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.scene-chip { display: inline-flex; align-items: center; }
+.scene-x {
+  width: 22px; height: 22px; margin-left: 2px; border: none; border-radius: 50%;
+  background: transparent; color: var(--c-muted); font-size: 14px; line-height: 1;
+}
+.scene-empty, .scene-hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--c-muted); }
+.scene-hint { margin-top: 8px; color: var(--c-ink-2); }
+.scene-confirm {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: 8px 0 0; font-size: 12px; color: var(--c-ink-2);
+}
 .offline-banner {
   padding: 10px 14px; margin-bottom: 12px; border-radius: 12px;
   font-size: 12px; color: #a8631a; background: rgba(255, 190, 100, 0.18);

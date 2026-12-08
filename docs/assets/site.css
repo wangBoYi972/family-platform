@@ -475,7 +475,11 @@ button.device-card { width: 100%; text-align: left; }
 .switch-pill[aria-pressed="true"] { background: #4F7DC6; }
 .switch-pill[aria-pressed="true"] .knob { transform: translateX(18px); }
 .sensor { font-size: 18px; font-weight: 600; color: var(--c-primary-deep); }
-.scene-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.scene-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+.scene-row input {
+  height: 32px; min-width: 120px; padding: 0 10px; border-radius: 999px;
+  border: 1px solid var(--c-line, #d7deea); background: #fff; font-size: 12px;
+}
 .scene-btn[aria-pressed="true"] { background: #142B53; color: #F4F7FF; }
 .log-line { margin-top: 8px; font-size: 12px; color: var(--c-ink-2); min-height: 1.4em; }
 

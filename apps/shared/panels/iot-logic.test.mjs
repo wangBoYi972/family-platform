@@ -8,8 +8,11 @@ import {
   isDeviceOffline,
   getLightBrightness,
   supportsColorControl,
+  hasFeature,
   getSensorValue,
   isDeviceOn,
+  CLIMATE_FAN_MODE,
+  CLIMATE_TARGET_TEMPERATURE,
 } from './iot-logic.mjs';
 
 // 测试数据
@@ -85,7 +88,7 @@ export function runTests() {
   // 测试 3：亮度获取
   try {
     const brightness = getLightBrightness(device);
-    if (brightness === 79) { // 200/255*100 ≈ 78
+    if (brightness === 78) { // Math.round(200/255*100) = 78
       console.log('✓ 亮度获取测试通过');
       passed++;
     } else {
@@ -139,6 +142,40 @@ export function runTests() {
     }
   } catch (e) {
     console.error('✗ 传感器值测试异常:', e.message);
+    failed++;
+  }
+
+  // 测试 7：未声明能力位的灯仍可调亮度；显式 0 则不可
+  try {
+    const plain = { entityType: 'light', attributes: {} };
+    const dimmableOff = { entityType: 'light', attributes: { supported_features: 0 } };
+    if (supportsColorControl(plain) && !supportsColorControl(dimmableOff)) {
+      console.log('✓ 灯光能力位测试通过');
+      passed++;
+    } else {
+      console.error('✗ 灯光能力位测试失败');
+      failed++;
+    }
+  } catch (e) {
+    console.error('✗ 灯光能力位测试异常:', e.message);
+    failed++;
+  }
+
+  // 测试 8：空调按能力位决定是否显示风速；旧设备缺省仍显示
+  try {
+    const tempOnly = { entityType: 'climate', attributes: { supported_features: CLIMATE_TARGET_TEMPERATURE } };
+    const legacy = { entityType: 'climate', attributes: {} };
+    if (hasFeature(tempOnly, CLIMATE_TARGET_TEMPERATURE)
+        && !hasFeature(tempOnly, CLIMATE_FAN_MODE)
+        && hasFeature(legacy, CLIMATE_FAN_MODE)) {
+      console.log('✓ 空调能力位测试通过');
+      passed++;
+    } else {
+      console.error('✗ 空调能力位测试失败');
+      failed++;
+    }
+  } catch (e) {
+    console.error('✗ 空调能力位测试异常:', e.message);
     failed++;
   }
 

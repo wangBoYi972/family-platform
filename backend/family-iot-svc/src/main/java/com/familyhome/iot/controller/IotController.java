@@ -3,11 +3,15 @@ package com.familyhome.iot.controller;
 import com.familyhome.common.api.ApiResponse;
 import com.familyhome.iot.dto.IotCommandDTO;
 import com.familyhome.iot.dto.IotDeviceUpsertDTO;
+import com.familyhome.iot.dto.IotSceneCreateDTO;
 import com.familyhome.iot.service.IotCommandService;
 import com.familyhome.iot.service.IotDeviceService;
+import com.familyhome.iot.service.IotSceneService;
 import com.familyhome.iot.vo.AreaDevicesVO;
 import com.familyhome.iot.vo.DeviceTestResultVO;
 import com.familyhome.iot.vo.IotDeviceVO;
+import com.familyhome.iot.vo.IotSceneVO;
+import com.familyhome.iot.vo.SceneActivateResultVO;
 import com.familyhome.security.SessionPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -33,6 +37,9 @@ public class IotController {
 
   @Autowired
   private IotCommandService commandService;
+
+  @Autowired
+  private IotSceneService sceneService;
 
   /**
    * 获取所有设备（按区域分组）
@@ -124,5 +131,59 @@ public class IotController {
     commandService.executeCommand(
         principal.householdId(), principal.userId(), entityId, dto);
     return ApiResponse.success(null);
+  }
+
+  /**
+   * 场景列表。场景是一组设备状态的快照，不是设备。
+   */
+  @GetMapping("/scenes")
+  public ApiResponse<List<IotSceneVO>> listScenes(HttpServletRequest r) {
+    long householdId = SessionPrincipal.from(r).householdId();
+    return ApiResponse.success(sceneService.list(householdId));
+  }
+
+  /**
+   * 把当前可控制设备的状态保存成场景。
+   */
+  @PostMapping("/scenes")
+  public ApiResponse<IotSceneVO> createScene(
+      HttpServletRequest r,
+      @Valid @RequestBody IotSceneCreateDTO dto) {
+    long householdId = SessionPrincipal.from(r).householdId();
+    try {
+      return ApiResponse.success(sceneService.create(householdId, dto));
+    } catch (IllegalArgumentException e) {
+      return ApiResponse.failure(400, e.getMessage());
+    }
+  }
+
+  /**
+   * 激活场景：按快照重放每台设备的命令。
+   */
+  @PostMapping("/scenes/{sceneId}/activate")
+  public ApiResponse<SceneActivateResultVO> activateScene(
+      HttpServletRequest r,
+      @PathVariable String sceneId) {
+    SessionPrincipal principal = SessionPrincipal.from(r);
+    try {
+      return ApiResponse.success(sceneService.activate(
+          principal.householdId(), principal.userId(), sceneId));
+    } catch (IllegalArgumentException e) {
+      return ApiResponse.failure(400, e.getMessage());
+    }
+  }
+
+  /**
+   * 删除本家庭的场景。
+   */
+  @DeleteMapping("/scenes/{sceneId}")
+  public ApiResponse<Void> deleteScene(HttpServletRequest r, @PathVariable String sceneId) {
+    long householdId = SessionPrincipal.from(r).householdId();
+    try {
+      sceneService.delete(householdId, sceneId);
+      return ApiResponse.success(null);
+    } catch (IllegalArgumentException e) {
+      return ApiResponse.failure(400, e.getMessage());
+    }
   }
 }

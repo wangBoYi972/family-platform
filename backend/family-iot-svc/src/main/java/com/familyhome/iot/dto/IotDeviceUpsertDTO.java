@@ -31,9 +31,15 @@ public class IotDeviceUpsertDTO {
   @Size(max = 32, message = "区域名称最多 32 字")
   private String areaName;
 
-  /** 初始状态，默认 off */
+  /** 初始状态。灯/插座/空调/影音默认 off；传感器默认 unknown（没有读数）。 */
   private String state;
 
-  /** 初始属性（温度、风速、音量、频道等），JSON 对象 */
+  /**
+   * 传感器类别，对齐 Home Assistant 的 device_class：
+   * temperature / humidity / battery / illuminance / power。其他类型不要传。
+   */
+  private String deviceClass;
+
+  /** 初始属性（温度、风速、音量、频道等），JSON 对象。未传时按类型补上默认能力位。 */
   private JsonNode attributes;
 }

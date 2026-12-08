@@ -131,6 +131,9 @@
     var iotLog = "示例数据只在这个页面里改。产品里的命令更新本家庭快照并写命令日志，不连接中枢。";
     var addForm = { name: "书房台灯", type: "light", brand: "", area: "" };
     var irPhase = "idle";
+    var scenes = [];
+    var sceneName = "";
+    var sceneSeq = 0;
     var modes = ["cool", "heat", "dry", "fan_only", "auto", "off"];
     var modeLabel = { cool: "制冷", heat: "制热", dry: "除湿", fan_only: "送风", auto: "自动", off: "关闭", low: "低速", mid: "中速", high: "高速" };
     var fans = ["auto", "low", "mid", "high"];
@@ -228,6 +231,14 @@
       }
       if (view === "list") {
         html += '<div class="scene-row"><span class="chip">红外控制</span><button type="button" class="mini-btn" data-add>＋ 添加设备</button></div>';
+        html += '<div class="scene-row"><span class="chip">场景</span>';
+        scenes.forEach(function (scene) {
+          html += '<button type="button" class="mini-btn" data-scene="' + esc(scene.id) + '">🎬 ' + esc(scene.name) + "</button>";
+          html += '<button type="button" class="mini-btn" data-scene-del="' + esc(scene.id) + '" aria-label="删除' + esc(scene.name) + '">×</button>';
+        });
+        html += '<input data-scene-name maxlength="32" placeholder="如：观影" value="' + esc(sceneName) + '" />';
+        html += '<button type="button" class="mini-btn" data-scene-save>保存当前状态</button></div>';
+        if (!scenes.length) html += '<p class="demo-note">场景记下灯、插座、空调和电视的当前状态，再按这个状态重放指令。传感器不包含在内。</p>';
         var areas = [];
         devices.forEach(function (item) {
           var bucket = areas.find(function (area) { return area.name === item.area; });
@@ -254,6 +265,8 @@
     });
     iotRoot.addEventListener("click", function (event) {
       if (view === "add") readAddForm();
+      var sceneInput = q("[data-scene-name]", iotRoot);
+      if (sceneInput) sceneName = sceneInput.value;
       var open = event.target.closest("[data-open]");
       var back = event.target.closest("[data-back]");
       var toggleBtn = event.target.closest("[data-iot-toggle]");
@@ -271,6 +284,9 @@
       var irYes = event.target.closest("[data-ir-yes]");
       var irNo = event.target.closest("[data-ir-no]");
       var irSave = event.target.closest("[data-ir-save]");
+      var sceneSave = event.target.closest("[data-scene-save]");
+      var sceneDel = event.target.closest("[data-scene-del]");
+      var sceneBtn = event.target.closest("[data-scene]");
       var changed = false;
       if (open) { selectedId = open.getAttribute("data-open"); view = "detail"; changed = true; }
       if (back) { view = "list"; selectedId = null; changed = true; }
@@ -372,6 +388,43 @@
           view = "detail";
           iotLog = "已录入 IR 设备 " + id + "。产品不会预置这台设备，也不会把它同步到中枢。";
         }
+        changed = true;
+      }
+      if (sceneSave) {
+        var sceneLabel = sceneName.trim();
+        var controllable = devices.filter(function (item) { return item.type !== "sensor"; });
+        if (!sceneLabel) iotLog = "场景名称不能为空。";
+        else if (scenes.some(function (scene) { return scene.name === sceneLabel; })) iotLog = "已经有同名场景。";
+        else if (!controllable.length) iotLog = "当前没有可以记入场景的设备。";
+        else {
+          sceneSeq += 1;
+          scenes.push({
+            id: "scene.demo" + sceneSeq,
+            name: sceneLabel,
+            items: controllable.map(function (item) { return JSON.parse(JSON.stringify(item)); })
+          });
+          iotLog = "已保存场景「" + sceneLabel + "」。产品里这是 POST /api/iot/scenes，只记可控制设备的当前状态。";
+        }
+        changed = true;
+      }
+      if (sceneBtn) {
+        var picked = scenes.find(function (scene) { return scene.id === sceneBtn.getAttribute("data-scene"); });
+        if (picked) {
+          picked.items.forEach(function (snap) {
+            var current = findDevice(snap.id);
+            if (!current) return;
+            ["on", "brightness", "temp", "mode", "fan", "volume", "muted", "channel", "paused"].forEach(function (key) {
+              if (snap[key] !== undefined) current[key] = snap[key];
+            });
+          });
+          iotLog = "scene.turn_on · " + picked.name + "。按快照重放各设备命令，传感器不动。";
+          changed = true;
+        }
+      }
+      if (sceneDel) {
+        var removeId = sceneDel.getAttribute("data-scene-del");
+        scenes = scenes.filter(function (scene) { return scene.id !== removeId; });
+        iotLog = "已删除场景。";
         changed = true;
       }
       if (changed) renderIot();
@@ -701,7 +754,7 @@
       title: "家居设备",
       id: "family-iot-svc · :8092",
       body: "红外直控。没有 Home Assistant 绑定，没有 demo://local，也没有预置设备。成员通过 /api/iot/devices 录入，来源固定为 IR，命令只更新本家庭快照并写命令日志。",
-      points: ["白名单含灯、插座、空调温度 16–35、模式、风速，以及电视音响的音量、静音、频道和播放。越界或非白名单返回 400。没有场景命令。", "状态变化经 Outbox 发出 device.state。服务不连中枢 WebSocket。探测接口对已有设备固定返回 ok=true、realHardware=false。", "删除只删这一台 IR 设备。已经没有解绑接口，也不会按家庭清空快照。编排仍传入的白名单和加密密钥，当前服务不再读取。"],
+      points: ["白名单含灯、插座、空调温度 16–35、模式、风速，以及电视音响的音量、静音、频道和播放。越界或非白名单返回 400。", "场景 POST /api/iot/scenes 记下当前可控制设备的状态，激活时按 Home Assistant scene.turn_on 的方式重放命令。传感器用 device_class 区分温度、湿度、电量、照度和功率。", "状态变化经 Outbox 发出 device.state。服务不连中枢 WebSocket。探测接口对已有设备固定返回 ok=true、realHardware=false。", "删除只删这一台 IR 设备。已经没有解绑接口，也不会按家庭清空快照。编排仍传入的白名单和加密密钥，当前服务不再读取。"],
       chips: [["Maven", "ok"], ["路由 /api/iot", "ok"], ["Dockerfile", "ok"], ["compose", "ok"], ["Prometheus", "ok"]]
     },
     ledger: {
